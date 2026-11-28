@@ -7,6 +7,7 @@ import dynamic from 'next/dynamic'
 import { useParams } from 'next/navigation'
 import { Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { toast } from '@/components/Toast'
+import Tip, { TipHint } from '@/components/Tip'
 import Shell from '@/components/Shell'
 import { Button } from '@/components/Section'
 import { useAuth } from '@/context/AuthContext'
@@ -404,8 +405,8 @@ export default function DesignDetailPage() {
           <p className="text-sm text-[#4B4B4B] mt-1">{[roomLabel, typeLabel, data.design_style, dims].filter(Boolean).join(' · ')} · {pieces.length} pieces</p>
         </div>
         <div className="flex gap-3">
-          <Button variant="outline" onClick={() => setPicker(true)}><Plus size={16} className="mr-1" /> Add furniture</Button>
-          <Button onClick={addAllToCart} disabled={busy}>Add whole room to cart</Button>
+          <Tip text="Add furniture: pick a piece from the shop and place it in this design."><Button variant="outline" onClick={() => setPicker(true)}><Plus size={16} className="mr-1" /> Add furniture</Button></Tip>
+          <Tip text="Add whole room to cart: put every shop piece of this design in your cart."><Button onClick={addAllToCart} disabled={busy}>Add whole room to cart</Button></Tip>
         </div>
       </div>
 
@@ -417,34 +418,39 @@ export default function DesignDetailPage() {
               <>
                 {/* Ceiling and walls off/on, top right (as in the app). */}
                 <div className="absolute top-16 right-5 flex gap-2">
-                  <button className={chip(cut.ceiling)} onClick={() => setCut((c) => ({ ...c, ceiling: !c.ceiling }))}>{cut.ceiling ? 'Ceiling off' : 'Ceiling'}</button>
-                  <button className={chip(cut.walls)} onClick={() => setCut((c) => ({ ...c, walls: !c.walls }))}>{cut.walls ? 'Walls off' : 'Walls'}</button>
+                  <Tip text="Ceiling: hide or show the ceiling, to look into the room from above."><button className={chip(cut.ceiling)} onClick={() => setCut((c) => ({ ...c, ceiling: !c.ceiling }))}>{cut.ceiling ? 'Ceiling off' : 'Ceiling'}</button></Tip>
+                  <Tip text="Walls: hide or show the walls that block your view."><button className={chip(cut.walls)} onClick={() => setCut((c) => ({ ...c, walls: !c.walls }))}>{cut.walls ? 'Walls off' : 'Walls'}</button></Tip>
                 </div>
                 {/* The selected piece: turn it or delete it (tap it again to unselect). */}
                 {selected && (
                   <div className="absolute left-3 top-1/2 -translate-y-1/2 flex flex-col gap-2">
                     {ROTATIONS.map(([deg, label]) => (
-                      <button key={deg} className={`${chip()} flex items-center gap-1`} onClick={() => viewer.current?.rotateItem(deg)} aria-label={label} title={label}>
-                        {deg < 0 ? <RotateCcw size={12} /> : <RotateCw size={12} />} {Math.abs(deg)}°
-                      </button>
+                      <Tip key={deg} text={`${label}: turn the selected piece.`}>
+                        <button className={`${chip()} flex items-center gap-1`} onClick={() => viewer.current?.rotateItem(deg)} aria-label={label}>
+                          {deg < 0 ? <RotateCcw size={12} /> : <RotateCw size={12} />} {Math.abs(deg)}°
+                        </button>
+                      </Tip>
                     ))}
-                    <button className={`${chip()} flex items-center justify-center text-red-600!`} onClick={() => viewer.current?.removeItem(selected)} aria-label="Delete this piece" title="Delete this piece">
-                      <Trash2 size={14} className="text-red-600" />
-                    </button>
+                    <Tip text="Delete: remove the selected piece from this design.">
+                      <button className={`${chip()} flex items-center justify-center text-red-600!`} onClick={() => viewer.current?.removeItem(selected)} aria-label="Delete this piece">
+                        <Trash2 size={14} className="text-red-600" />
+                      </button>
+                    </Tip>
                   </div>
                 )}
                 {dirty && (
                   <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-3 bg-white/95 shadow px-4 py-2 rounded-full text-xs items-center whitespace-nowrap">
-                    {canUndo && <button className="underline" onClick={() => viewer.current?.undoArrange()}>Undo</button>}
+                    {canUndo && <Tip text="Undo: take back your last change."><button className="underline" onClick={() => viewer.current?.undoArrange()}>Undo</button></Tip>}
                     <span className="text-[#8E8E8E]">Unsaved changes</span>
-                    <button className="underline" onClick={discard}>Discard</button>
-                    <button disabled={saving} className="bg-[#D1903E] text-white px-3 py-1 rounded-full disabled:opacity-60" onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button>
+                    <Tip text="Discard: drop the changes you have not saved."><button className="underline" onClick={discard}>Discard</button></Tip>
+                    <Tip text="Save: keep your changes as the next version of this design."><button disabled={saving} className="bg-[#D1903E] text-white px-3 py-1 rounded-full disabled:opacity-60" onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></Tip>
                   </div>
                 )}
               </>
             )}
           </div>
           <p className="text-[11px] text-[#8E8E8E] mt-2">Click a piece to select it, click it again to unselect. Drag a selected piece to move it. Saved changes show up in the app too.</p>
+          <TipHint className="mt-1 text-[11px]!" />
           {images.length > 0 && (
             <div className="grid grid-cols-3 gap-3 mt-4">
               {images.slice(0, 3).map((src, i) => (
@@ -463,7 +469,7 @@ export default function DesignDetailPage() {
               const img = (p ? productImage(p) : null) || f.image
               return (
                 <li key={f.viewerId} className={`py-3 flex gap-3 ${selected === f.viewerId ? 'bg-[#FCF9F2] -mx-2 px-2' : ''}`}>
-                  <button className="w-16 h-16 bg-[#F5F4F0] shrink-0" onClick={() => viewer.current?.selectItem(f.viewerId)} title="Select in the 3D view">
+                  <button className="w-16 h-16 bg-[#F5F4F0] shrink-0" onClick={() => viewer.current?.selectItem(f.viewerId)} aria-label="Select in the 3D view" title="Select in the 3D view">
                     {img && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={img} alt="" className="w-full h-full object-cover" />
@@ -477,8 +483,8 @@ export default function DesignDetailPage() {
                     <p className="text-xs text-[#4B4B4B]">{p ? formatPrice(productPrice(p)) : p === null ? 'Not in the shop yet' : 'Looking up…'}</p>
                     <div className="flex gap-3 mt-1 text-xs">
                       {p && <Link href={`/shop/${p.handle}`} className="underline">View</Link>}
-                      {p && <button disabled={busy} onClick={() => { const v = cartLine(f.sku); if (v) add(v, 1, meta) }} className="underline">Add to cart</button>}
-                      <button onClick={() => viewer.current?.removeItem(f.viewerId)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Remove</button>
+                      {p && <Tip text="Add to cart: put this piece in your cart."><button disabled={busy} onClick={() => { const v = cartLine(f.sku); if (v) add(v, 1, meta) }} className="underline">Add to cart</button></Tip>}
+                      <Tip text="Remove: take this piece out of the design."><button onClick={() => viewer.current?.removeItem(f.viewerId)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Remove</button></Tip>
                     </div>
                   </div>
                 </li>
@@ -500,14 +506,14 @@ export default function DesignDetailPage() {
                         )}
                       </div>
                       <span className="flex-1 truncate">{rp ? pieceLabel(rp.name || rp.category) : key}</span>
-                      <button className="underline text-xs" onClick={() => viewer.current?.restoreDeleted(key)}>Restore</button>
+                      <Tip text="Restore: put this piece of your room back where it really stood."><button className="underline text-xs" onClick={() => viewer.current?.restoreDeleted(key)}>Restore</button></Tip>
                     </li>
                   )
                 })}
               </ul>
             </div>
           )}
-          <button onClick={deleteDesign} className="mt-6 text-xs text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Delete this design</button>
+          <Tip text="Delete this design: remove it for good, here and in the app." className="mt-6"><button onClick={deleteDesign} className="text-xs text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Delete this design</button></Tip>
         </aside>
       </div>
 

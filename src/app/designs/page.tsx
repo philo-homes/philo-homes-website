@@ -7,6 +7,7 @@ import Shell from '@/components/Shell'
 import { useAuth } from '@/context/AuthContext'
 import { formatDate } from '@/lib/format'
 import DesignTabs from '@/components/DesignTabs'
+import Tip, { TipHint } from '@/components/Tip'
 import { DESIGN_MODES, type DesignModeKey, roomTypeLabel } from '@/lib/designModes'
 
 type Design = {
@@ -137,8 +138,8 @@ function DesignsBrowser() {
           <>
             <div className="flex flex-wrap gap-2 mb-2">
               {DESIGN_MODES.map((m) => (
+                <Tip key={m.key} text={m.tip}>
                 <Link
-                  key={m.key}
                   href={href({ type: room.room_type, room: room.room_id, mode: m.key })}
                   replace
                   scroll={false}
@@ -146,8 +147,10 @@ function DesignsBrowser() {
                 >
                   {m.label} <span className={m.key === mode ? 'text-white/70' : 'text-[#8E8E8E]'}>{counts[m.key]}</span>
                 </Link>
+                </Tip>
               ))}
             </div>
+            <TipHint className="mb-1" />
             <p className="text-xs text-[#8E8E8E] mb-6">{info.blurb}</p>
             {list.length === 0 ? (
               <p className="text-sm text-[#4B4B4B] bg-[#FCF9F2] p-6">No {info.label} designs for this room yet. In the Philo Homes app, open this room and tap <b>{info.label}</b> — the design shows up here.</p>

@@ -5,12 +5,37 @@
 export type DesignModeKey = 'whole' | 'replace' | 'add' | 'manual' | 'swap'
 
 /** The app's five design modes, in the app's order. */
-export const DESIGN_MODES: ReadonlyArray<{ key: DesignModeKey; label: string; blurb: string }> = [
-  { key: 'whole', label: 'Whole room', blurb: 'The AI furnishes the whole room in a style.' },
-  { key: 'replace', label: 'Replace a piece', blurb: 'Pieces of your room swapped for ones from the shop.' },
-  { key: 'add', label: 'Add a piece', blurb: 'A piece from the shop added to your room.' },
-  { key: 'manual', label: 'Arrange myself', blurb: 'Rooms you arranged yourself.' },
-  { key: 'swap', label: 'Swap the whole room', blurb: 'Your room furnished from a template.' },
+export const DESIGN_MODES: ReadonlyArray<{ key: DesignModeKey; label: string; blurb: string; tip: string }> = [
+  {
+    key: 'whole',
+    label: 'Whole room',
+    blurb: 'The AI furnishes the whole room in a style.',
+    tip: 'Whole room: AI designs your whole room in a style you choose. Its photos are made automatically.',
+  },
+  {
+    key: 'replace',
+    label: 'Replace a piece',
+    blurb: 'Pieces of your room swapped for ones from the shop.',
+    tip: 'Replace a piece: choose pieces of your room and swap them for furniture from our shop.',
+  },
+  {
+    key: 'add',
+    label: 'Add a piece',
+    blurb: 'A piece from the shop added to your room.',
+    tip: 'Add a piece: get furniture suggestions in a style you like, and place one in your room.',
+  },
+  {
+    key: 'manual',
+    label: 'Design myself',
+    blurb: 'Rooms you designed yourself with pieces from the shop.',
+    tip: 'Design myself: pick furniture from our shop and arrange it in your room in 3D yourself.',
+  },
+  {
+    key: 'swap',
+    label: 'Swap the whole room',
+    blurb: 'Your room furnished from a template.',
+    tip: 'Swap the whole room: try a ready-made style in your room. Its pieces stand where yours do.',
+  },
 ]
 
 export const modeLabel = (k: string | null | undefined) => DESIGN_MODES.find((m) => m.key === k)?.label ?? 'Design'
