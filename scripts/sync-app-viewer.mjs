@@ -43,8 +43,10 @@ const ROOM_DIMENSIONS = { length: +dims[1], width: +dims[2], height: +dims[3] }
 
 // Tokens for what the embedding page supplies at run time.
 const token = (name) => ({ toJSON: () => `@@${name}@@` })
-const evaluate = new Function('PBR', 'ROOM_DIMENSIONS', 'defaultRoom', 'finalSceneData', 'modelUrl', 'dracoJs', `return \`${body}\``)
-let html = evaluate(PBR, ROOM_DIMENSIONS, token('DEFAULT_ROOM'), token('SCENE_DATA'), '', false)
+// GUEST_ACTIVITY_JS: the app's guest-idle touch reporter; the web has no guest
+// version, so the page gets none.
+const evaluate = new Function('PBR', 'ROOM_DIMENSIONS', 'defaultRoom', 'finalSceneData', 'modelUrl', 'dracoJs', 'GUEST_ACTIVITY_JS', `return \`${body}\``)
+let html = evaluate(PBR, ROOM_DIMENSIONS, token('DEFAULT_ROOM'), token('SCENE_DATA'), '', false, '')
 
 const replace = (from, to) => {
   if (!html.includes(from)) throw new Error(`expected ${from} in the viewer page`)
