@@ -80,7 +80,14 @@ export default function CheckoutPage() {
   }, [customer])
 
   useEffect(() => {
-    if (cart?.id) listShippingOptions(cart.id).then(setOptions).catch(() => setOptions([]))
+    if (cart?.id)
+      listShippingOptions(cart.id)
+        .then((o) => {
+          setOptions(o)
+          // One delivery option: pick it, so "Continue" does not stop on "choose a delivery option".
+          if (o.length === 1) setOptionId((cur) => cur || o[0].id)
+        })
+        .catch(() => setOptions([]))
   }, [cart?.id])
 
   if (loading) return <Shell><p className="text-sm">Loading…</p></Shell>
