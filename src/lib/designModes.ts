@@ -22,7 +22,7 @@ export const DESIGN_MODES: ReadonlyArray<{ key: DesignModeKey; label: string; bl
     key: 'add',
     label: 'Add a piece',
     blurb: 'A piece from the shop added to your room.',
-    tip: 'Add a piece: get furniture suggestions in a style you like, and place one in your room.',
+    tip: 'Add a piece: pick kinds of furniture, get suggestions from our shop, and place one in your room.',
   },
   {
     key: 'manual',

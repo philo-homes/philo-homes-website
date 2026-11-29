@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server'
-import { deleteDesign, designStyle, getCapture, getDesign, getRoom, PipelineError, renameDesign } from '@/lib/designs'
+import { deleteDesign, designStyle, getCapture, getDesign, getRoom, listDesignsWithCoins, PipelineError, renameDesign } from '@/lib/designs'
 import { designMode } from '@/lib/designModes'
 
 export const dynamic = 'force-dynamic'
@@ -22,9 +22,29 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ designId: s
   try {
     const design = await getDesign(token, designId)
     if (design.status === 'DELETED') return NextResponse.json({ message: 'Design not found.' }, { status: 404 })
-    const [room, capture] = await Promise.all([
+    const render = {
+      render_status: design.render_status ?? null,
+      render_version: design.render_version ?? null,
+      render_error: design.render_error ?? null,
+    }
+    // ?lite=1: just enough to poll (a design being made, or its render).
+    if (req.nextUrl.searchParams.get('lite')) {
+      return NextResponse.json({
+        design_id: design.design_id,
+        status: design.status,
+        version: design.version ?? 0,
+        result: design.result ?? null,
+        error: design.error_info,
+        render_urls: design.render_urls ?? [],
+        ...render,
+      })
+    }
+    // A whole-room design renders by itself, for free; the others on request, maybe for coins.
+    const canRender = design.design_type !== 'whole_room'
+    const [room, capture, listed] = await Promise.all([
       getRoom(token, design.room_id).catch(() => null),
       getCapture(token, design.task_id).catch(() => null),
+      canRender ? listDesignsWithCoins(token, design.task_id).catch(() => null) : null,
     ])
     // The capture the design was made on (a rescan may have replaced it since).
     const cap = room?.captures?.find((c) => c.task_id === design.task_id) ?? (room?.current_capture?.task_id === design.task_id ? room.current_capture : null)
@@ -42,6 +62,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ designId: s
       error: design.error_info,
       created_at: design.created_at,
       render_urls: design.render_urls ?? [],
+      ...render,
+      can_render: canRender,
+      coins: listed?.coins ?? null,
       // roomUrl is presigned on the room bucket, which allows the site's origins (CORS).
       scene: design.scene ?? null,
       room: room && {

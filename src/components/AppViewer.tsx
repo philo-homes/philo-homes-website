@@ -40,6 +40,8 @@ export type ViewerEvent =
   | { type: 'moved'; id: string | null }
   | { type: 'rotated'; radians: number }
   | { type: 'arrangeState'; canUndo: boolean; canRestore: boolean }
+  | { type: 'templateSwap'; id: string; ok: boolean; reason?: string }
+  | { type: 'pieceTapped'; key: string | null }
   | { type: string; [k: string]: any }
 
 /** exportScene(): pipeline frame, Z-up, centimetres. */
@@ -60,6 +62,14 @@ export type AppViewerHandle = {
   restoreLastDeleted: () => void
   restoreDeleted: (id: string) => void
   exportScene: () => Promise<ViewerSceneExport>
+  /** Replace a piece: a shop piece in place of one of the room's own (GLB node); reports templateSwap. */
+  swapRoomNode: (item: { id: string; url: string; node: number }) => void
+  /** Undo a swap (the room's piece shows again). */
+  unswapItem: (id: string) => void
+  /** Boxes around these pieces ('node:N' of the room's own); tapping one reports pieceTapped. [] clears. */
+  setPieceHighlights: (pieces: Array<{ key: string; node?: number; item?: string }>) => void
+  /** Draw one boxed piece as the chosen one (null: none). */
+  focusPiece: (key: string | null) => void
 }
 
 declare global {
@@ -141,6 +151,11 @@ const AppViewer = forwardRef<AppViewerHandle, Props>(function AppViewer({ sceneD
     undoArrange: () => call('undoArrange'),
     restoreLastDeleted: () => call('restoreLastDeleted'),
     restoreDeleted: (key) => call('restoreDeleted', key),
+    // The app's swapRoomNode: catalog GLBs are true size, fitted to the room.
+    swapRoomNode: (item) => call('swapItem', { id: item.id, url: item.url, targetNode: item.node, quiet: true, keepScale: true, dims: null, fitRoom: true }),
+    unswapItem: (itemId) => call('unswapItem', itemId),
+    setPieceHighlights: (list) => call('setPieceHighlights', list),
+    focusPiece: (key) => call('focusPiece', key),
     exportScene: () =>
       new Promise<ViewerSceneExport>((resolve, reject) => {
         const reqId = ++seq.current

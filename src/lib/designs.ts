@@ -19,7 +19,16 @@ export type FurnitureItem = {
 export type SceneJson = { roomUrl: string | null; furnitureUrls: FurnitureItem[]; hiddenRoomNodes?: number[] }
 
 /** One piece the room came with (the capture's room/furniture.json). */
-export type RoomFurniturePiece = { node: number; name: string; category: string; group: string; image_url: string | null }
+export type RoomFurniturePiece = {
+  node: number
+  name: string
+  category: string
+  group: string
+  image_url: string | null
+  /** false: the shop has nothing of this kind (Replace offers only another kind). */
+  same_kind_available?: boolean | null
+  kind_plural?: string | null
+}
 
 export type CaptureSummary = {
   task_id: string
@@ -36,6 +45,8 @@ export type RoomRecord = {
   created_at: string
   cover_url: string | null
   current_capture: CaptureSummary | null
+  /** GET /v1/rooms/{id} only (it has no current_capture). */
+  current_capture_id?: string | null
   design_count: number
   /** READY, UPLOADING, NOT_BUILT, QUEUED, BUILDING or FAILED (absent on an older backend). */
   build_state?: string
@@ -58,11 +69,38 @@ export type Design = {
   scene?: SceneJson | null
   error_info: string | null
   /** single_item only: the candidates; `mode` says add or replace. */
-  result?: { mode?: string } | null
+  result?: SingleItemResult | null
   /** scene.json's version; every save sends it back as base_version. */
   version?: number
+  /** POST /v1/designs/{id}/render: RUNNING, COMPLETE or FAILED (null before the first). */
   render_status?: string | null
+  render_version?: number | null
+  render_error?: string | null
 }
+
+/** A shop piece a single_item design suggests (no position: the room decides). */
+export type Candidate = {
+  sku: string
+  name: string
+  category: string
+  price: number | null
+  original_price: number | null
+  image_url: string | null
+  model_3d_url: string
+  rank?: number
+  close_match?: boolean
+}
+/** A single_item design's result (the app's SingleItemResponse). */
+export type SingleItemResult = {
+  mode?: string
+  status?: 'completed' | 'no_better_match' | 'no_candidates' | string
+  message?: string | null
+  category?: string | null
+  candidates?: Candidate[]
+  categories?: Array<{ category: string; auto_filled?: boolean; reason?: string | null; candidates: Candidate[] }>
+}
+/** GET /v1/captures/{id}/designs `coins`: what a render the customer asks for costs. */
+export type CoinTerms = { enabled: boolean; render_cost: number; sign_in_required: boolean }
 
 /** GET /v1/catalog/furniture: shop items with a 3D model, for placing by hand. */
 export type CatalogItem = {
@@ -78,6 +116,19 @@ export type CatalogItem = {
 export class PipelineError extends Error {
   constructor(message: string, public status: number, public body = '') {
     super(message)
+  }
+  /** The rooms API's error envelope: top-level code / user_message / detail (or detail.code). */
+  get info(): { code: string | null; userMessage: string | null; detail: string | null; currentVersion: number | null } {
+    try {
+      const b = JSON.parse(this.body)
+      const d = b?.detail
+      const code = b?.code ?? (typeof d === 'object' ? d?.code : null) ?? null
+      const detail = typeof d === 'string' ? d : typeof d?.message === 'string' ? d.message : null
+      const cv = b?.current_version ?? (typeof d === 'object' ? d?.current_version : null)
+      return { code: typeof code === 'string' ? code : null, userMessage: b?.user_message ?? (typeof d === 'object' ? d?.user_message : null) ?? null, detail, currentVersion: typeof cv === 'number' ? cv : null }
+    } catch {
+      return { code: null, userMessage: null, detail: null, currentVersion: null }
+    }
   }
 }
 
@@ -103,7 +154,7 @@ export async function customerFromToken(token: string | null): Promise<{ id: str
   return data.customer ?? null
 }
 
-async function call<T>(token: string, method: 'GET' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, ms = 30000): Promise<T> {
+async function call<T>(token: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, ms = 30000): Promise<T> {
   const res = await withTimeout(`${PIPELINE_API}${path}`, ms, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
@@ -128,12 +179,31 @@ export const getRoom = (token: string, roomId: string) => call<RoomRecord>(token
 export const listDesigns = (token: string, taskId: string) =>
   call<{ designs: Design[] }>(token, 'GET', `/v1/captures/${enc(taskId)}/designs`, undefined, 60000).then((r) => r.designs ?? [])
 
+/** Designs on one capture with the render price (`coins`). */
+export const listDesignsWithCoins = (token: string, taskId: string) =>
+  call<{ designs: Design[]; coins?: CoinTerms | null }>(token, 'GET', `/v1/captures/${enc(taskId)}/designs`, undefined, 60000)
+
+/** POST /v1/captures/{task_id}/designs: single_item answers with its candidates (or PREPARING). */
+export const createDesign = (token: string, taskId: string, body: Record<string, unknown>) =>
+  call<Design>(token, 'POST', `/v1/captures/${enc(taskId)}/designs`, body, 45000)
+
+/** PUT /v1/designs/{id}/selection: put a suggested piece in the design (a pose for add). */
+export const putSelection = (token: string, designId: string, body: { sku: string; base_version: number; position?: number[]; rotation?: number[] }) =>
+  call<Design>(token, 'PUT', `/v1/designs/${enc(designId)}/selection`, body)
+
+/** POST /v1/designs/{id}/render: photos of the design's newest version (may cost coins). */
+export const startRender = (token: string, designId: string) => call<Design>(token, 'POST', `/v1/designs/${enc(designId)}/render`, undefined, 30000)
+
+/** GET /v1/single-item/categories: the kinds of furniture Add/Replace can look for. */
+export const listCategories = (token: string, roomType?: string) =>
+  call<{ categories: string[] }>(token, 'GET', `/v1/single-item/categories${roomType ? `?room_type=${enc(roomType)}` : ''}`, undefined, 15000).then((r) => r.categories ?? [])
+
 /** One design; its `scene` is scene.json with roomUrl signed. */
 export const getDesign = (token: string, designId: string) => call<Design>(token, 'GET', `/v1/designs/${enc(designId)}`)
 
 /** GET /v1/captures/{task_id}: room_furniture is the room's own pieces (null until prepared). */
 export const getCapture = (token: string, taskId: string) =>
-  call<CaptureSummary & { room_furniture: RoomFurniturePiece[] | null }>(token, 'GET', `/v1/captures/${enc(taskId)}`, undefined, 15000)
+  call<CaptureSummary & { room_id?: string; room_furniture: RoomFurniturePiece[] | null }>(token, 'GET', `/v1/captures/${enc(taskId)}`, undefined, 15000)
 
 /** PUT /v1/designs/{id}/scene: the design's next version. 409 when base_version is stale. */
 export const putScene = (token: string, designId: string, baseVersion: number, scene: Pick<SceneJson, 'furnitureUrls' | 'hiddenRoomNodes'>) =>

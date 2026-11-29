@@ -40,6 +40,8 @@ const BUILD_LABEL: Record<string, string> = {
 }
 // A design can be opened once it has a scene: COMPLETE, or a manual draft.
 const openable = (d: Design) => d.status === 'COMPLETE' || (d.status === 'DRAFT' && d.design_type === 'manual')
+// Modes the website can start a design in (the others are made in the app).
+const MAKE_HERE: DesignModeKey[] = ['replace', 'add']
 const roomName = (r: Room) => r.name || roomTypeLabel(r.room_type)
 const href = (q: Record<string, string | undefined>) => {
   const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString()
@@ -151,9 +153,19 @@ function DesignsBrowser() {
               ))}
             </div>
             <TipHint className="mb-1" />
-            <p className="text-xs text-[#8E8E8E] mb-6">{info.blurb}</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+              <p className="text-xs text-[#8E8E8E]">{info.blurb}</p>
+              {MAKE_HERE.includes(mode) && (
+                <Link href={`/designs/new?room=${room.room_id}&mode=${mode}`} className="px-4 py-2 text-sm bg-[#D1903E] text-white hover:opacity-90">
+                  + New {info.label} design
+                </Link>
+              )}
+            </div>
             {list.length === 0 ? (
-              <p className="text-sm text-[#4B4B4B] bg-[#FCF9F2] p-6">No {info.label} designs for this room yet. In the Philo Homes app, open this room and tap <b>{info.label}</b> — the design shows up here.</p>
+              <p className="text-sm text-[#4B4B4B] bg-[#FCF9F2] p-6">
+                No {info.label} designs for this room yet.{' '}
+                {MAKE_HERE.includes(mode) ? <>Start one here with <b>New {info.label} design</b>, or in the Philo Homes app.</> : <>In the Philo Homes app, open this room and tap <b>{info.label}</b> — the design shows up here.</>}
+              </p>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
                 {list.map((d) => (

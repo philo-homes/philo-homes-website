@@ -12,8 +12,8 @@ import Shell from '@/components/Shell'
 import { Button } from '@/components/Section'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
-import type { CatalogItem, FurnitureItem, RoomFurniturePiece, SceneJson } from '@/lib/designs'
-import { Product, productImage, productPrice, resolveSku } from '@/lib/medusa'
+import type { CatalogItem, CoinTerms, FurnitureItem, RoomFurniturePiece, SceneJson } from '@/lib/designs'
+import { Product, productImage, productPrice, resolveSku, storeFetch } from '@/lib/medusa'
 import { formatPrice } from '@/lib/format'
 import { modeLabel, roomTypeLabel } from '@/lib/designModes'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
@@ -33,6 +33,12 @@ type Payload = {
   design_style: string | null
   error: string | null
   render_urls: string[]
+  render_status: string | null
+  render_version: number | null
+  render_error: string | null
+  /** Not a whole-room design (those render by themselves, for free). */
+  can_render: boolean
+  coins: CoinTerms | null
   scene: SceneJson | null
   room_furniture: RoomFurniturePiece[]
   room: { room_id: string; name: string | null; room_type: string; room_length: number | null; room_width: number | null } | null
@@ -149,6 +155,7 @@ export default function DesignDetailPage() {
   const [pickerQ, setPickerQ] = useState('')
   const [catalogItems, setCatalogItems] = useState<CatalogItem[] | null>(null)
   const addSeq = useRef(0)
+  const [rendering, setRendering] = useState(false)
 
   useEffect(() => {
     if (!token) return
@@ -163,6 +170,58 @@ export default function DesignDetailPage() {
       })
       .catch((e) => setError(e.message))
   }, [designId, token, load])
+
+  // Render photos: poll while a render runs (the app polls every 10 s).
+  const renderRunning = data?.render_status === 'RUNNING'
+  useEffect(() => {
+    if (!renderRunning || !token) return
+    const t = setInterval(async () => {
+      const r = await fetch(`/api/designs/${designId}?lite=1`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }).catch(() => null)
+      if (!r?.ok) return
+      const d = await r.json()
+      if (d.render_status === 'RUNNING') return
+      setData((prev) => (prev ? { ...prev, render_status: d.render_status, render_version: d.render_version, render_error: d.render_error, render_urls: d.render_urls ?? prev.render_urls } : prev))
+      if (d.render_status === 'COMPLETE') toast.success('Your photos are ready.')
+      else if (d.render_status === 'FAILED') toast.error('The photos could not be made. Any coins were given back.')
+    }, 10000)
+    return () => clearInterval(t)
+  }, [renderRunning, token, designId])
+
+  const renderPhotos = async () => {
+    if (!token || !data) return
+    if (dirty) {
+      toast.error('Save your changes first: the photos show the saved design.')
+      return
+    }
+    const coins = data.coins
+    if (coins?.sign_in_required) {
+      toast.error('Sign in to render photos.')
+      return
+    }
+    if (coins?.enabled) {
+      const b = await storeFetch<{ available?: number }>('/store/coins?limit=1').catch(() => null)
+      if (typeof b?.available === 'number' && b.available < coins.render_cost) {
+        toast.error(`Rendering costs ${coins.render_cost} coins; you have ${b.available}.`)
+        return
+      }
+      if (!window.confirm(`Render photos of this design for ${coins.render_cost} coins?${typeof b?.available === 'number' ? ` You have ${b.available}.` : ''} If it fails, the coins are given back.`)) return
+    } else if (!window.confirm('Render photos of this design? This takes a few minutes.')) {
+      return
+    }
+    setRendering(true)
+    try {
+      const r = await fetch(`/api/designs/${designId}/render`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+      const body = await r.json().catch(() => ({}))
+      if (!r.ok) {
+        toast.error(body?.message || 'Could not start the render.')
+        return
+      }
+      setData((prev) => (prev ? { ...prev, render_status: 'RUNNING', render_error: null } : prev))
+      toast.success('Rendering your photos — this takes a few minutes.')
+    } finally {
+      setRendering(false)
+    }
+  }
 
   const scene = useMemo(() => (data?.scene?.roomUrl ? viewerScene(data.scene) : null), [data])
   const sceneKey = `${designId}:v${data?.version ?? 0}:${load}`
@@ -451,11 +510,30 @@ export default function DesignDetailPage() {
           </div>
           <p className="text-[11px] text-[#8E8E8E] mt-2">Click a piece to select it, click it again to unselect. Drag a selected piece to move it. Saved changes show up in the app too.</p>
           <TipHint className="mt-1 text-[11px]!" />
+          {data.can_render && (
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <Tip text="Render photos: realistic photos of this design as saved. Whole-room designs get theirs automatically.">
+                <Button variant="outline" onClick={renderPhotos} disabled={rendering || renderRunning}>
+                  {renderRunning ? 'Rendering…' : data.render_status === 'COMPLETE' || images.length ? 'Render again' : 'Render photos'}
+                </Button>
+              </Tip>
+              <span className="text-xs text-[#8E8E8E]">
+                {renderRunning
+                  ? 'Making your photos — this takes a few minutes. You can leave this page.'
+                  : data.render_status === 'FAILED'
+                    ? `The last render failed${data.render_error ? ` (${data.render_error})` : ''}. Any coins were given back.`
+                    : data.coins?.enabled
+                      ? `${data.coins.render_cost} coins`
+                      : ''}
+                {!renderRunning && data.render_version != null && data.render_version < data.version && images.length > 0 && ' The photos show an earlier version.'}
+              </span>
+            </div>
+          )}
           {images.length > 0 && (
             <div className="grid grid-cols-3 gap-3 mt-4">
-              {images.slice(0, 3).map((src, i) => (
+              {images.slice(0, data.can_render ? 12 : 3).map((src, i) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img key={i} src={src} alt="" className="aspect-[4/3] w-full object-cover" />
+                <a key={i} href={src} target="_blank" rel="noreferrer"><img src={src} alt="" className="aspect-[4/3] w-full object-cover" /></a>
               ))}
             </div>
           )}
