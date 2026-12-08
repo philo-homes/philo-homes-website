@@ -12,6 +12,7 @@ import { toast } from '@/components/Toast'
 import { normalizeMaterial } from '@/lib/catalog'
 import { formatPrice, formatDate } from '@/lib/format'
 import { useCart } from '@/context/CartContext'
+import ArrangeShopBar from '@/components/ArrangeShopBar'
 import { useWishlist } from '@/context/WishlistContext'
 
 export default function ProductPage() {
@@ -143,6 +144,7 @@ export default function ProductPage() {
           </div>
         </div>
       </div>
+      <ArrangeShopBar product={product} />
     </Shell>
   )
 }

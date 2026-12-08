@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import Tip, { TipHint } from '@/components/Tip'
@@ -21,6 +21,7 @@ import { runCaption, runProgress, type RunProgressInfo } from '@/lib/runProgress
 import { swapTemplate, type SwapMissing } from '@/lib/swapTemplates'
 import { keepPendingGuestDesign } from '@/lib/guest'
 import { markSeen } from '@/lib/seen'
+import { endArrangeSession, getArrangeSession, inRoom, setPickOut, startArrangeSession, useArrangeSession } from '@/lib/arrange'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
 
 // The app's viewer runs in an iframe; nothing of it renders on the server.
@@ -141,6 +142,7 @@ function sceneFromExport(exp: ViewerSceneExport, base: SceneJson, itemIndex: Rec
 
 export default function DesignDetailPage() {
   const { designId } = useParams<{ designId: string }>()
+  const router = useRouter()
   const { customer, token, loading, isGuest, guestUserId } = useAuth()
   const { add, busy } = useCart()
   const viewer = useRef<AppViewerHandle>(null)
@@ -169,6 +171,11 @@ export default function DesignDetailPage() {
   const [catalogItems, setCatalogItems] = useState<CatalogItem[] | null>(null)
   const addSeq = useRef(0)
   const [rendering, setRendering] = useState(false)
+  // Picks made in the shop for this design (the app's arrange session).
+  const arrange = useArrangeSession()
+  const myHref = `/designs/${designId}`
+  const arrangingHere = !!arrange && arrange.returnHref === myHref
+  const placedPicks = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     if (!token) return
@@ -276,7 +283,24 @@ export default function DesignDetailPage() {
     setAdded({})
     setDirty(false)
     setCanUndo(false)
+    placedPicks.current = new Set()
   }, [sceneKey])
+
+  // Back from the shop: every pick in the room with a model is placed (once per scene).
+  useEffect(() => {
+    if (!ready || !arrangingHere || !arrange) return
+    for (const p of inRoom(arrange)) {
+      if (!p.modelUrl || placedPicks.current.has(p.id)) continue
+      placedPicks.current.add(p.id)
+      setAdded((prev) => ({ ...prev, [p.id]: { sku: p.sku, name: p.name, category: p.category ?? '', price: p.price, original_price: p.originalPrice, image_url: p.image, model_3d_url: p.modelUrl! } }))
+      viewer.current?.placeItem({ id: p.id, url: p.modelUrl, klass: 'floor' })
+    }
+  }, [ready, arrangingHere, arrange])
+
+  const chooseFromShop = () => {
+    startArrangeSession(data?.room?.room_id ?? designId, data?.room?.name || roomTypeLabel(data?.room?.room_type), myHref)
+    router.push('/shop')
+  }
 
   // Edit mode with the room's own pieces (not those the design took out) as
   // targets — sent again a little later, as the app does, in case the page
@@ -333,12 +357,14 @@ export default function DesignDetailPage() {
         setSelected((prev) => (prev === id ? null : prev))
         if (id.startsWith('node:')) setDeletedRoom((prev) => (prev.includes(id) ? prev : [...prev, id]))
         else setRemoved((prev) => (prev.includes(id) ? prev : [...prev, id]))
+        if (getArrangeSession()?.picks.some((p) => p.id === id)) setPickOut(id, true)
         break
       }
       case 'restored': {
         const id = ev.id as string
         setDeletedRoom((prev) => prev.filter((k) => k !== id))
         setRemoved((prev) => prev.filter((k) => k !== id))
+        if (getArrangeSession()?.picks.some((p) => p.id === id)) setPickOut(id, false)
         break
       }
     }
@@ -416,6 +442,7 @@ export default function DesignDetailPage() {
         return
       }
       toast.success('Saved — the app shows this version too.')
+      if (arrangingHere) endArrangeSession() // one sitting of arranging ends with the save, as in the app
       setLoad((n) => n + 1)
     } finally {
       setSaving(false)
@@ -559,6 +586,7 @@ export default function DesignDetailPage() {
         </div>
         <div className="flex gap-3">
           <Tip text="Add furniture: pick a piece from the shop and place it in this design."><Button variant="outline" onClick={() => setPicker(true)}><Plus size={16} className="mr-1" /> Add furniture</Button></Tip>
+          <Tip text="Choose from the shop: browse the shop, pick pieces (several at once), and come back to see them in this room."><Button variant="outline" onClick={chooseFromShop}>{arrangingHere ? `Shop again (${inRoom(arrange!).length} picked)` : 'Choose from the shop'}</Button></Tip>
           <Tip text="Shop this design: every shop piece of this design, with today's prices, ready to add to your cart."><Button onClick={openShop} disabled={busy}>{pieces.length > 0 ? `Shop ${pieces.length} piece${pieces.length === 1 ? '' : 's'}` : 'Shop this design'}</Button></Tip>
         </div>
       </div>

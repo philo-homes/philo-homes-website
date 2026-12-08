@@ -10,6 +10,7 @@ import { Button } from '@/components/Section'
 import { catalog, HistoryItem, listProducts, Product, readHistory } from '@/lib/medusa'
 import { STORE_CATEGORIES } from '@/lib/templates'
 import SaleBanner from '@/components/SaleBanner'
+import ArrangeShopBar from '@/components/ArrangeShopBar'
 import { Deal, pickDeals } from '@/lib/catalog'
 import { useAuth } from '@/context/AuthContext'
 import Link from 'next/link'
@@ -127,6 +128,7 @@ function ShopInner() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-6">{results.map((p) => <ProductCard key={p.id} product={p} />)}</div>
       )}
 
+      <ArrangeShopBar />
       {panel && (
         <div className="fixed inset-0 z-50 bg-black/40 flex justify-end" onClick={() => setPanel(false)}>
           <div className="bg-white w-full max-w-sm h-full overflow-auto p-6" onClick={(e) => e.stopPropagation()}>

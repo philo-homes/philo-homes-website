@@ -27,6 +27,7 @@ import Tip from '@/components/Tip'
 import { toast } from '@/components/Toast'
 import SwapTemplatesPanel, { type TemplateUsed } from '@/components/SwapTemplatesPanel'
 import { keepPendingGuestDesign, keepPendingGuestWholeRoom } from '@/lib/guest'
+import { endArrangeSession, getArrangeSession, inRoom, setPickOut, startArrangeSession, useArrangeSession } from '@/lib/arrange'
 import WholeRoomPanel from '@/components/WholeRoomPanel'
 import CatalogPicker from '@/components/CatalogPicker'
 import { useAuth } from '@/context/AuthContext'
@@ -162,6 +163,10 @@ function NewDesign() {
   const [selected, setSelected] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
   const addSeq = useRef(0)
+  const arrange = useArrangeSession()
+  const myHref = `/designs/new?room=${roomId}&mode=manual`
+  const arrangingHere = mode === 'manual' && !!arrange && arrange.returnHref === myHref
+  const placedPicks = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     if (!token || !roomId) return
@@ -183,6 +188,19 @@ function NewDesign() {
   useEffect(() => {
     if (ready) viewer.current?.setRoomCut(cut)
   }, [cut, ready])
+
+  // Back from the shop (Design myself): every pick in the room with a model is placed, once.
+  useEffect(() => {
+    if (!ready || !arrangingHere || !arrange) return
+    for (const p of inRoom(arrange)) {
+      if (!p.modelUrl || placedPicks.current.has(p.id)) continue
+      placedPicks.current.add(p.id)
+      setAdded((prev) => ({ ...prev, [p.id]: { sku: p.sku, name: p.name, category: p.category ?? '', price: p.price, original_price: p.originalPrice, image_url: p.image, model_3d_url: p.modelUrl! } }))
+      viewer.current?.setEditMode(true)
+      viewer.current?.placeItem({ id: p.id, url: p.modelUrl, klass: 'floor' })
+      setDirty(true)
+    }
+  }, [ready, arrangingHere, arrange])
 
   // Design myself: edit mode with the room's own pieces as targets (sent again
   // a little later, as the design page does, in case the viewer was settling).
@@ -268,9 +286,11 @@ function NewDesign() {
       case 'hidden':
         setSelected((prev) => (prev === ev.id ? null : prev))
         setRemovedHere((prev) => (prev.includes(ev.id) ? prev : [...prev, ev.id]))
+        if (getArrangeSession()?.picks.some((p) => p.id === ev.id)) setPickOut(ev.id, true)
         break
       case 'restored':
         setRemovedHere((prev) => prev.filter((k) => k !== ev.id))
+        if (getArrangeSession()?.picks.some((p) => p.id === ev.id)) setPickOut(ev.id, false)
         break
     }
     if (['moved', 'rotated', 'hidden', 'removed', 'restored', 'placed'].includes(ev.type)) setDirty(true)
@@ -486,6 +506,7 @@ function NewDesign() {
         return
       }
       const d = await json(await fetch('/api/designs/create', authed(token, { method: 'POST', body: JSON.stringify({ task_id: start.task_id, kind: 'manual', scene }) })))
+      if (arrangingHere) endArrangeSession()
       toast.success('Design saved — the app shows it too.')
       router.push(`/designs/${d.design_id}`)
     } catch (e: any) {
@@ -624,7 +645,14 @@ function NewDesign() {
             />
           ) : mode === 'manual' ? (
             <>
-              <Tip text="Add furniture: pick a piece from the shop and place it in this room."><Button variant="outline" onClick={() => setPicker(true)} className="w-full mb-4"><Plus size={16} className="mr-1" /> Add furniture</Button></Tip>
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                <Tip text="Add furniture: pick a piece with a 3D model and place it in this room."><Button variant="outline" onClick={() => setPicker(true)} className="w-full"><Plus size={16} className="mr-1" /> Add furniture</Button></Tip>
+                <Tip text="Choose from the shop: browse the shop, pick pieces (several at once), and come back to see them in this room.">
+                  <Button variant="outline" className="w-full" onClick={() => { startArrangeSession(room.room_id, roomName, myHref); router.push('/shop') }}>
+                    {arrangingHere ? `Shop again (${inRoom(arrange!).length})` : 'Choose from the shop'}
+                  </Button>
+                </Tip>
+              </div>
               <h2 className="text-lg mb-3" style={{ fontFamily: "'Henry Trial', serif" }}>From the shop</h2>
               {Object.keys(added).filter((id) => !removedHere.includes(id)).length === 0 ? (
                 <p className="text-sm text-[#8E8E8E]">No shop pieces yet. Add furniture, or move and take out the room&apos;s own pieces, then Save Design.</p>
