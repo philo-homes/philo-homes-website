@@ -23,7 +23,7 @@ export default function Header() {
   const [showSearch, setShowSearch] = useState(false)
   const router = useRouter()
   const pathname = usePathname()
-  const { customer } = useAuth()
+  const { customer, isGuest } = useAuth()
   const { count } = useCart()
 
   const submitSearch = (e: React.FormEvent) => {
@@ -59,7 +59,7 @@ export default function Header() {
               <span className="hidden md:inline">Cart{count > 0 ? ` (${count})` : ''}</span>
             </Link>
             <Link href={customer ? '/account' : '/login'} className="hidden md:flex items-center gap-1.5 hover:text-[#D1903E]">
-              <User size={18} /> <span>{customer ? customer.first_name || 'Account' : 'Sign Up/Log In'}</span>
+              <User size={18} /> <span>{customer ? customer.first_name || 'Account' : isGuest ? 'Guest · Sign in' : 'Sign Up/Log In'}</span>
             </Link>
             <button className="md:hidden" onClick={() => setOpen((o) => !o)} aria-label="Menu">
               {open ? <X size={22} /> : <Menu size={22} />}
@@ -86,7 +86,7 @@ export default function Header() {
               <Link key={item.href} href={item.href} onClick={() => setOpen(false)}>{item.name}</Link>
             ))}
             <Link href="/favorites" onClick={() => setOpen(false)}>Favorites</Link>
-            <Link href={customer ? '/account' : '/login'} onClick={() => setOpen(false)}>{customer ? 'Account' : 'Sign Up/Log In'}</Link>
+            <Link href={customer ? '/account' : '/login'} onClick={() => setOpen(false)}>{customer ? 'Account' : isGuest ? 'Guest · Sign in' : 'Sign Up/Log In'}</Link>
             <form onSubmit={submitSearch}>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search furniture…" className="w-full border border-[#e8e4dc] px-3 py-2" />
             </form>

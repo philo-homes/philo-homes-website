@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server'
-import { customerFromToken, designPreview, designStyle, listDesigns, listRoomsWithSamples } from '@/lib/designs'
+import { customerFromToken, designPreview, designStyle, guestRooms, listDesigns, listRoomsWithSamples } from '@/lib/designs'
 import { designMode, designsSupported } from '@/lib/designModes'
 
 export const dynamic = 'force-dynamic'
@@ -10,14 +10,21 @@ export const dynamic = 'force-dynamic'
 // first, and the mode that made each (the app's five modes).
 export async function GET(req: NextRequest) {
   const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? null
-  const customer = await customerFromToken(token)
-  if (!token || !customer) return NextResponse.json({ message: 'Sign in to see your designs.' }, { status: 401 })
+  if (!token) return NextResponse.json({ message: 'Sign in to see your designs.' }, { status: 401 })
+  // The guest version: the guest's token (from the rooms API) and id, and
+  // their sample rooms (the app's guestRooms); `reset` once per sitting.
+  const guestUser = req.headers.get('x-guest-user')
+  const customer = guestUser ? null : await customerFromToken(token)
+  if (!guestUser && !customer) return NextResponse.json({ message: 'Sign in to see your designs.' }, { status: 401 })
+  const userId = customer?.id ?? guestUser!
 
   const startedAt = Date.now()
   let rooms
   try {
-    // With a sample room of every type that has one (the app gives every signed-in customer those to play with).
-    rooms = await listRoomsWithSamples(token, customer.id)
+    rooms = guestUser
+      ? await guestRooms(token, guestUser, req.headers.get('x-guest-reset') === '1')
+      : // With a sample room of every type that has one (the app gives every signed-in customer those to play with).
+        await listRoomsWithSamples(token, userId)
   } catch (e: any) {
     return NextResponse.json({ message: e?.message ?? 'Could not load your rooms.' }, { status: 502 })
   }
@@ -28,6 +35,7 @@ export async function GET(req: NextRequest) {
       const designs = ready && designsSupported(room.room_type) ? await listDesigns(token, room.current_capture!.task_id).catch(() => []) : []
       return {
         room_id: room.room_id,
+        task_id: room.current_capture?.task_id ?? null,
         name: room.name,
         room_type: room.room_type,
         created_at: room.created_at,
@@ -58,6 +66,6 @@ export async function GET(req: NextRequest) {
     }),
   )
   out.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
-  console.log(`[designs] customer=${customer.id} rooms=${out.length} designs=${out.reduce((n, r) => n + r.designs.length, 0)} in ${Date.now() - startedAt}ms`)
+  console.log(`[designs] ${guestUser ? 'guest' : 'customer'}=${userId} rooms=${out.length} designs=${out.reduce((n, r) => n + r.designs.length, 0)} in ${Date.now() - startedAt}ms`)
   return NextResponse.json({ rooms: out })
 }

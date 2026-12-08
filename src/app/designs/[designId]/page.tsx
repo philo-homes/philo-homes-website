@@ -19,6 +19,7 @@ import { formatPrice } from '@/lib/format'
 import { modeLabel, roomTypeLabel } from '@/lib/designModes'
 import { runCaption, runProgress, type RunProgressInfo } from '@/lib/runProgress'
 import { swapTemplate, type SwapMissing } from '@/lib/swapTemplates'
+import { keepPendingGuestDesign } from '@/lib/guest'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
 
 // The app's viewer runs in an iframe; nothing of it renders on the server.
@@ -139,7 +140,7 @@ function sceneFromExport(exp: ViewerSceneExport, base: SceneJson, itemIndex: Rec
 
 export default function DesignDetailPage() {
   const { designId } = useParams<{ designId: string }>()
-  const { customer, token, loading } = useAuth()
+  const { customer, token, loading, isGuest } = useAuth()
   const { add, busy } = useCart()
   const viewer = useRef<AppViewerHandle>(null)
   const [data, setData] = useState<Payload | null>(null)
@@ -394,6 +395,13 @@ export default function DesignDetailPage() {
         return
       }
       const body = { base_version: data.version, scene: sceneFromExport(exp, data.scene, scene.itemIndex, added) }
+      if (isGuest) {
+        // The app's guest save gate: keep the scene, ask to sign in, save it on the account's sample room after.
+        keepPendingGuestDesign({ roomType: data.room?.room_type ?? 'living-room', name: data.name || 'My design', scene: body.scene })
+        toast.info('Sign in to keep this design. It is saved to your account right after.')
+        window.location.href = '/login?next=/designs'
+        return
+      }
       const r = await fetch(`/api/designs/${designId}/scene`, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -457,7 +465,7 @@ export default function DesignDetailPage() {
   }
 
   if (loading) return <Shell><p className="text-sm">Loading…</p></Shell>
-  if (!customer) return <Shell><p className="text-sm"><Link href={`/login?next=/designs/${designId}`} className="underline">Sign in</Link> to open this design.</p></Shell>
+  if (!customer && !isGuest) return <Shell><p className="text-sm"><Link href={`/login?next=/designs/${designId}`} className="underline">Sign in</Link> to open this design.</p></Shell>
   if (error) return <Shell><p className="text-sm text-red-600">{error}</p></Shell>
   if (!data) return <Shell wide><div className="w-full aspect-[16/10] bg-[#F5F4F0] animate-pulse" /></Shell>
   const tpl = swapTemplate(data.template_id)

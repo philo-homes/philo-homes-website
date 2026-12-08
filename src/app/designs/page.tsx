@@ -9,6 +9,8 @@ import { formatDate } from '@/lib/format'
 import DesignTabs from '@/components/DesignTabs'
 import Tip, { TipHint } from '@/components/Tip'
 import { DESIGN_MODES, type DesignModeKey, roomTypeLabel } from '@/lib/designModes'
+import { designHeaders, takeGuestReset, takePendingGuestDesign } from '@/lib/guest'
+import { toast } from '@/components/Toast'
 
 type Design = {
   design_id: string
@@ -23,6 +25,7 @@ type Design = {
 }
 type Room = {
   room_id: string
+  task_id: string | null
   name: string | null
   room_type: string
   created_at: string
@@ -82,7 +85,7 @@ function Crumbs({ items }: { items: Array<{ label: string; href?: string }> }) {
 }
 
 function DesignsBrowser() {
-  const { customer, token, loading } = useAuth()
+  const { customer, token, loading, isGuest, guestUserId } = useAuth()
   const params = useSearchParams()
   const type = params.get('type') ?? undefined
   const roomId = params.get('room') ?? undefined
@@ -90,19 +93,55 @@ function DesignsBrowser() {
   const [rooms, setRooms] = useState<Room[] | null>(null)
   const [error, setError] = useState('')
 
+  const [reload, setReload] = useState(0)
   useEffect(() => {
     if (!token) return
-    fetch('/api/designs', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+    // A guest's first room load of the sitting drops what a previous sitting left (the app's takeGuestReset).
+    fetch('/api/designs', { headers: designHeaders(token, guestUserId, guestUserId ? takeGuestReset() : false), cache: 'no-store' })
       .then(async (r) => {
         if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.message || 'Could not load your rooms.')
         return r.json()
       })
       .then((d) => setRooms(d.rooms ?? []))
       .catch((e) => setError(e.message))
-  }, [token])
+  }, [token, guestUserId, reload])
+
+  // Signed in after designing as a guest: save that design on this account's
+  // sample room of the same type (the app's saveGuestPreview), then open it.
+  useEffect(() => {
+    if (!customer || !token || !rooms) return
+    const pending = takePendingGuestDesign()
+    if (!pending) return
+    const room = rooms.find((r) => r.ready && r.task_id && r.room_type.replace(/_/g, '-') === pending.roomType.replace(/_/g, '-') && r.sample) ?? rooms.find((r) => r.ready && r.task_id && r.room_type.replace(/_/g, '-') === pending.roomType.replace(/_/g, '-'))
+    if (!room) {
+      toast.error('Your guest design could not be saved: this account has no room of that kind yet.')
+      return
+    }
+    fetch('/api/designs/create', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id: room.task_id, kind: 'manual', name: pending.name, scene: pending.scene }),
+    })
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(body?.message || 'Could not save your guest design.')
+        toast.success('Your design is saved to this account.')
+        window.location.href = `/designs/${body.design_id}`
+      })
+      .catch((e) => {
+        toast.error(e.message)
+        setReload((n) => n + 1)
+      })
+  }, [customer, token, rooms])
 
   if (loading) return <p className="text-sm">Loading…</p>
-  if (!customer) return <p className="text-sm text-[#4B4B4B]"><Link href="/login?next=/designs" className="underline">Sign in</Link> with the account you use in the app.</p>
+  if (!customer && !isGuest) return <p className="text-sm text-[#4B4B4B]"><Link href="/login?next=/designs" className="underline">Sign in</Link> with the account you use in the app.</p>
+  const guestNote = isGuest ? (
+    <p className="text-xs text-[#4B4B4B] bg-[#FCF9F2] px-4 py-2 mb-6">
+      Guest version: try designs in these sample rooms on the real backend. <Link href="/login?next=/designs" className="underline">Sign in</Link> to keep a design, use Whole room, or render photos.
+    </p>
+  ) : null
   if (error) return <p className="text-sm text-red-600">{error}</p>
   if (rooms === null) {
     return (
@@ -129,12 +168,14 @@ function DesignsBrowser() {
   const room = roomId ? rooms.find((r) => r.room_id === roomId) : undefined
   if (room) {
     const typeLabel = roomTypeLabel(room.room_type)
+    const modesHere = isGuest ? MAKE_HERE.filter((m) => m !== 'whole') : MAKE_HERE
     const counts = Object.fromEntries(DESIGN_MODES.map((m) => [m.key, room.designs.filter((d) => d.mode === m.key).length]))
     const mode = modeParam && counts[modeParam] !== undefined ? modeParam : DESIGN_MODES.find((m) => counts[m.key] > 0)?.key ?? 'whole'
     const info = DESIGN_MODES.find((m) => m.key === mode)!
     const list = room.designs.filter((d) => d.mode === mode)
     return (
       <>
+        {guestNote}
         <Crumbs items={[{ label: 'My Designs', href: '/designs' }, { label: typeLabel, href: href({ type: room.room_type }) }, { label: roomName(room) }]} />
         <h2 className="text-2xl mb-1" style={{ fontFamily: "'Henry Trial', serif" }}>{roomName(room)}</h2>
         <p className="text-sm text-[#4B4B4B] mb-6">{typeLabel} · {room.designs.length} design{room.designs.length === 1 ? '' : 's'}</p>
@@ -161,7 +202,7 @@ function DesignsBrowser() {
             <TipHint className="mb-1" />
             <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
               <p className="text-xs text-[#8E8E8E]">{info.blurb}</p>
-              {MAKE_HERE.includes(mode) && (
+              {modesHere.includes(mode) && (
                 <Link href={`/designs/new?room=${room.room_id}&mode=${mode}`} className="px-4 py-2 text-sm bg-[#D1903E] text-white hover:opacity-90">
                   {makeLabel(mode, info.label)}
                 </Link>
@@ -170,7 +211,7 @@ function DesignsBrowser() {
             {list.length === 0 ? (
               <p className="text-sm text-[#4B4B4B] bg-[#FCF9F2] p-6">
                 No {info.label} designs for this room yet.{' '}
-                {MAKE_HERE.includes(mode) ? <>Start one here with <b>{makeLabel(mode, info.label).replace(/^\+ /, '')}</b>, or in the Philo Homes app.</> : <>In the Philo Homes app, open this room and tap <b>{info.label}</b> — the design shows up here.</>}
+                {isGuest && mode === 'whole' ? <><Link href="/login?next=/designs" className="underline">Sign in</Link> to design the whole room with the AI.</> : modesHere.includes(mode) ? <>Start one here with <b>{makeLabel(mode, info.label).replace(/^\+ /, '')}</b>, or in the Philo Homes app.</> : <>In the Philo Homes app, open this room and tap <b>{info.label}</b> — the design shows up here.</>}
               </p>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
@@ -198,6 +239,7 @@ function DesignsBrowser() {
     const ofType = rooms.filter((r) => r.room_type === type)
     return (
       <>
+        {guestNote}
         <Crumbs items={[{ label: 'My Designs', href: '/designs' }, { label: roomTypeLabel(type) }]} />
         {ofType.length === 0 ? (
           <p className="text-sm text-[#4B4B4B]">No {roomTypeLabel(type).toLowerCase()} rooms. <Link href="/designs" className="underline">All rooms</Link></p>
@@ -222,7 +264,8 @@ function DesignsBrowser() {
   const types = Array.from(new Set(rooms.map((r) => r.room_type)))
   return (
     <>
-      <p className="text-sm text-[#4B4B4B] mb-8">Rooms you scanned in the Philo Homes app. Pick a room type, then a room, then the kind of design.</p>
+      {guestNote}
+      <p className="text-sm text-[#4B4B4B] mb-8">{isGuest ? 'Sample rooms to try designs in.' : 'Rooms you scanned in the Philo Homes app, plus sample rooms to try designs in.'} Pick a room type, then a room, then the kind of design.</p>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
         {types.map((t) => {
           const ofType = rooms.filter((r) => r.room_type === t)

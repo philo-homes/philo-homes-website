@@ -1,11 +1,12 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import { Button } from '@/components/Section'
 import Tip from '@/components/Tip'
 import { THEMES, type ThemeId } from '@/lib/designs'
+import { clearPendingGuestWholeRoom, peekPendingGuestWholeRoom } from '@/lib/guest'
 
 // Whole room, the app's form (RoomDesignParts mode === 'whole'): a theme, free
 // text, a Reference Style photo when the room allows it, bed size in a
@@ -25,6 +26,8 @@ export default function WholeRoomPanel({
   customStyleAvailable,
   hasRoomPieces,
   runInProgress,
+  guest = false,
+  onSignIn,
   onStarted,
 }: {
   roomType: string
@@ -33,6 +36,9 @@ export default function WholeRoomPanel({
   customStyleAvailable: boolean
   hasRoomPieces: boolean
   runInProgress: boolean
+  /** The guest version: Whole room needs sign-in; the form is kept and filled in again after. */
+  guest?: boolean
+  onSignIn?: (form: { style: string; prompt: string; bedSize: string; keepExisting: boolean }) => void
   onStarted: (designId: string) => void
 }) {
   const [style, setStyle] = useState<ThemeId | 'custom'>('piano')
@@ -44,6 +50,18 @@ export default function WholeRoomPanel({
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const bedroom = roomType.replace(/_/g, '-') === 'bedroom'
+
+  // Filled in again after a guest signed in (the app's wholeRoomPrefill; the photo is not kept).
+  useEffect(() => {
+    if (guest) return
+    const p = peekPendingGuestWholeRoom()
+    if (!p || p.roomType.replace(/_/g, '-') !== roomType.replace(/_/g, '-')) return
+    clearPendingGuestWholeRoom()
+    if (THEMES.some((t) => t.id === p.style)) setStyle(p.style as ThemeId)
+    setPrompt(p.prompt)
+    if ((BED_SIZES as readonly string[]).includes(p.bedSize)) setBed(p.bedSize as (typeof BED_SIZES)[number])
+    setKeep(p.keepExisting)
+  }, [guest, roomType])
 
   const pickPhoto = (f: File | null) => {
     if (!f) return
@@ -68,6 +86,10 @@ export default function WholeRoomPanel({
   }
 
   const start = async () => {
+    if (guest) {
+      onSignIn?.({ style: style === 'custom' ? 'piano' : style, prompt, bedSize: bed, keepExisting: keep })
+      return
+    }
     if (style === 'custom' && !photo) {
       fileRef.current?.click()
       return
@@ -179,10 +201,10 @@ export default function WholeRoomPanel({
         </span>
       </label>
 
-      <Button className="w-full" onClick={start} disabled={busy || runInProgress}>
-        {busy ? 'Starting…' : style === 'custom' && !photo ? 'Choose a photo' : 'Design the whole room'}
+      <Button className="w-full" onClick={start} disabled={busy || (runInProgress && !guest)}>
+        {guest ? 'Sign in to design the whole room' : busy ? 'Starting…' : style === 'custom' && !photo ? 'Choose a photo' : 'Design the whole room'}
       </Button>
-      <p className="text-[11px] text-[#8E8E8E]">{runInProgress ? 'Still working on this room. Start when its current design is done.' : 'Takes about 20 to 30 minutes. Its photos are made automatically, for free.'}</p>
+      <p className="text-[11px] text-[#8E8E8E]">{guest ? 'Whole room is for signed-in customers. Your choices here are kept for after you sign in.' : runInProgress ? 'Still working on this room. Start when its current design is done.' : 'Takes about 20 to 30 minutes. Its photos are made automatically, for free.'}</p>
     </div>
   )
 }

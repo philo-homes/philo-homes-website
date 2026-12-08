@@ -26,6 +26,7 @@ import { Button } from '@/components/Section'
 import Tip from '@/components/Tip'
 import { toast } from '@/components/Toast'
 import SwapTemplatesPanel, { type TemplateUsed } from '@/components/SwapTemplatesPanel'
+import { keepPendingGuestDesign, keepPendingGuestWholeRoom } from '@/lib/guest'
 import WholeRoomPanel from '@/components/WholeRoomPanel'
 import CatalogPicker from '@/components/CatalogPicker'
 import { useAuth } from '@/context/AuthContext'
@@ -130,7 +131,7 @@ function NewDesign() {
   const roomId = params.get('room') ?? ''
   const wanted = params.get('mode')
   const mode: 'replace' | 'add' | 'swap' | 'whole' | 'manual' = wanted === 'add' || wanted === 'swap' || wanted === 'whole' || wanted === 'manual' ? wanted : 'replace'
-  const { customer, token, loading } = useAuth()
+  const { customer, token, loading, isGuest } = useAuth()
   const viewer = useRef<AppViewerHandle>(null)
   const [start, setStart] = useState<Start | null>(null)
   const [error, setError] = useState('')
@@ -477,6 +478,13 @@ function NewDesign() {
         toast.error('Nothing to save yet: add a piece or change the room first.')
         return
       }
+      if (isGuest) {
+        // The app's guest save gate: keep it, ask to sign in, save it on the account's sample room after.
+        keepPendingGuestDesign({ roomType: start.room.room_type, name: 'My design', scene })
+        toast.info('Sign in to keep this design. It is saved to your account right after.')
+        router.push('/login?next=/designs')
+        return
+      }
       const d = await json(await fetch('/api/designs/create', authed(token, { method: 'POST', body: JSON.stringify({ task_id: start.task_id, kind: 'manual', scene }) })))
       toast.success('Design saved — the app shows it too.')
       router.push(`/designs/${d.design_id}`)
@@ -490,7 +498,7 @@ function NewDesign() {
   // ---- Page
 
   if (loading) return <p className="text-sm">Loading…</p>
-  if (!customer) return <p className="text-sm"><Link href={`/login?next=${encodeURIComponent(`/designs/new?room=${roomId}&mode=${mode}`)}`} className="underline">Sign in</Link> to design this room.</p>
+  if (!customer && !isGuest) return <p className="text-sm"><Link href={`/login?next=${encodeURIComponent(`/designs/new?room=${roomId}&mode=${mode}`)}`} className="underline">Sign in</Link> to design this room.</p>
   if (error) return <p className="text-sm text-red-600">{error}</p>
   if (!start) return <div className="w-full aspect-[16/10] bg-[#F5F4F0] animate-pulse" />
 
@@ -607,6 +615,11 @@ function NewDesign() {
               customStyleAvailable={!!start.custom_style_available}
               hasRoomPieces={(start.room_pieces ?? start.room_furniture).length > 0}
               runInProgress={!!start.run_in_progress}
+              guest={isGuest}
+              onSignIn={(form) => {
+                keepPendingGuestWholeRoom({ roomType: room.room_type, ...form })
+                router.push(`/login?next=${encodeURIComponent(`/designs?type=${room.room_type}`)}`)
+              }}
               onStarted={(id) => router.push(`/designs/${id}`)}
             />
           ) : mode === 'manual' ? (

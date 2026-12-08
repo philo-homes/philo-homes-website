@@ -53,7 +53,7 @@ function PayStep({ cartId, onDone }: { cartId: string; onDone: (orderId: string,
 }
 
 export default function CheckoutPage() {
-  const { customer, loading } = useAuth()
+  const { customer, loading, isGuest, continueAsGuest } = useAuth()
   const { cart, refresh, setCart, checkAvailability } = useCart()
   const router = useRouter()
   const [step, setStep] = useState<'shipping' | 'payment' | 'done'>('shipping')
@@ -84,7 +84,14 @@ export default function CheckoutPage() {
   }, [cart?.id])
 
   if (loading) return <Shell><p className="text-sm">Loading…</p></Shell>
-  if (!customer) return <Shell><p className="text-sm"><Link href="/login?next=/checkout" className="underline">Sign in</Link> to check out.</p></Shell>
+  if (!customer && !isGuest) {
+    // The app's guestCheckout: sign in (the bag comes along) or pay as a guest.
+    return (
+      <Shell>
+        <p className="text-sm"><Link href="/login?next=/checkout" className="underline">Sign in</Link> to check out with your account, or <button className="underline" onClick={() => continueAsGuest().catch(() => {})}>pay as a guest</button>.</p>
+      </Shell>
+    )
+  }
   if (!cart || cart.items.length === 0) {
     if (step !== 'done') return <Shell><p className="text-sm">Your cart is empty.</p></Shell>
   }
