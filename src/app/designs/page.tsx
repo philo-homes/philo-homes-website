@@ -10,6 +10,7 @@ import DesignTabs from '@/components/DesignTabs'
 import Tip, { TipHint } from '@/components/Tip'
 import { DESIGN_MODES, type DesignModeKey, roomTypeLabel } from '@/lib/designModes'
 import { designHeaders, takeGuestReset, takePendingGuestDesign } from '@/lib/guest'
+import { markSeen, onSeenChange, seenLocally } from '@/lib/seen'
 import { toast } from '@/components/Toast'
 
 type Design = {
@@ -92,6 +93,11 @@ function DesignsBrowser() {
   const modeParam = params.get('mode') as DesignModeKey | null
   const [rooms, setRooms] = useState<Room[] | null>(null)
   const [error, setError] = useState('')
+  // "New" (the app's NewBadge): the backend's result_unseen, hidden at once when opened here.
+  const [, bump] = useState(0)
+  useEffect(() => onSeenChange(() => bump((n) => n + 1)), [])
+  const isNew = (kind: 'room' | 'design', id: string, flag?: boolean) => !!flag && !seenLocally(kind, id)
+  const NewPill = ({ className = '' }: { className?: string }) => <span className={`text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-[#D1903E] text-white ${className}`}>New</span>
 
   const [reload, setReload] = useState(0)
   useEffect(() => {
@@ -166,6 +172,8 @@ function DesignsBrowser() {
 
   // 3. One room: its designs by mode.
   const room = roomId ? rooms.find((r) => r.room_id === roomId) : undefined
+  // Opening a room's view marks its finished build as seen (the app's room screen focus).
+  if (room && isNew('room', room.room_id, room.unseen)) markSeen('room', room.room_id, token, guestUserId)
   if (room) {
     const typeLabel = roomTypeLabel(room.room_type)
     const modesHere = isGuest ? MAKE_HERE.filter((m) => m !== 'whole') : MAKE_HERE
@@ -221,6 +229,7 @@ function DesignsBrowser() {
                       <span className={`absolute top-2 left-2 text-[10px] uppercase tracking-wider px-2 py-0.5 ${d.status === 'COMPLETE' ? 'bg-white/90' : d.status === 'FAILED' ? 'bg-red-100 text-red-700' : 'bg-[#E5C68C]'}`}>
                         {STATUS_LABEL[d.status] ?? d.status}
                       </span>
+                      {isNew('design', d.design_id, d.unseen) && <NewPill className="absolute top-2 right-2" />}
                     </Cover>
                     <p className="text-sm mt-2">{d.name || d.design_style || info.label}</p>
                     <p className="text-xs text-[#8E8E8E]">{[d.name ? d.design_style : null, formatDate(d.created_at)].filter(Boolean).join(' · ')}</p>
@@ -249,6 +258,7 @@ function DesignsBrowser() {
               <Link key={r.room_id} href={href({ type, room: r.room_id })} className="group block">
                 <Cover src={r.cover_url} label={r.ready ? 'No picture yet' : BUILD_LABEL[r.build_state ?? ''] ?? 'In progress'}>
                   {!r.ready && <span className="absolute top-2 left-2 text-[10px] uppercase tracking-wider px-2 py-0.5 bg-[#E5C68C]">{BUILD_LABEL[r.build_state ?? ''] ?? 'In progress'}</span>}
+                  {isNew('room', r.room_id, r.unseen) && <NewPill className="absolute top-2 right-2" />}
                 </Cover>
                 <p className="text-sm mt-2">{roomName(r)}{r.sample && <span className="ml-2 text-[10px] uppercase tracking-wider text-[#8E8E8E]">Sample</span>}</p>
                 <p className="text-xs text-[#8E8E8E]">{r.designs_supported ? `${r.designs.length} design${r.designs.length === 1 ? '' : 's'}` : 'Designs coming soon'} · {formatDate(r.created_at)}</p>

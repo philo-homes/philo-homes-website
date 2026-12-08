@@ -20,6 +20,7 @@ import { modeLabel, roomTypeLabel } from '@/lib/designModes'
 import { runCaption, runProgress, type RunProgressInfo } from '@/lib/runProgress'
 import { swapTemplate, type SwapMissing } from '@/lib/swapTemplates'
 import { keepPendingGuestDesign } from '@/lib/guest'
+import { markSeen } from '@/lib/seen'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
 
 // The app's viewer runs in an iframe; nothing of it renders on the server.
@@ -140,7 +141,7 @@ function sceneFromExport(exp: ViewerSceneExport, base: SceneJson, itemIndex: Rec
 
 export default function DesignDetailPage() {
   const { designId } = useParams<{ designId: string }>()
-  const { customer, token, loading, isGuest } = useAuth()
+  const { customer, token, loading, isGuest, guestUserId } = useAuth()
   const { add, busy } = useCart()
   const viewer = useRef<AppViewerHandle>(null)
   const [data, setData] = useState<Payload | null>(null)
@@ -179,9 +180,11 @@ export default function DesignDetailPage() {
       .then((d: Payload) => {
         setData(d)
         setName(d.name ?? '')
+        // Opened once finished (ready or failed): "New" goes away here and in the app.
+        if (d.status === 'COMPLETE' || d.status === 'FAILED') markSeen('design', d.design_id, token, guestUserId)
       })
       .catch((e) => setError(e.message))
-  }, [designId, token, load])
+  }, [designId, token, guestUserId, load])
 
   // Render photos: poll while a render runs (the app polls every 10 s).
   const renderRunning = data?.render_status === 'RUNNING'
