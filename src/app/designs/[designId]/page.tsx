@@ -13,7 +13,8 @@ import { Button } from '@/components/Section'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import type { CatalogItem, CoinTerms, FurnitureItem, RoomFurniturePiece, SceneJson } from '@/lib/designs'
-import { Product, productImage, productPrice, resolveSku, storeFetch } from '@/lib/medusa'
+import { lookupFurniture, ShopItem, storeFetch } from '@/lib/medusa'
+import DesignShopSheet from '@/components/DesignShopSheet'
 import { formatPrice } from '@/lib/format'
 import { modeLabel, roomTypeLabel } from '@/lib/designModes'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
@@ -136,7 +137,9 @@ export default function DesignDetailPage() {
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState('')
   const [load, setLoad] = useState(0) // bump to reload the design (Discard, after a save)
-  const [products, setProducts] = useState<Record<string, Product | null>>({})
+  // Each catalog sku's shop piece (null: not in the shop), from /store/furniture.
+  const [shop, setShop] = useState<Record<string, ShopItem | null>>({})
+  const [shopOpen, setShopOpen] = useState(false)
   const [name, setName] = useState('')
   const [renaming, setRenaming] = useState(false)
   // The 3D view, as in the app's design view (useRoomDesigns viewEdit).
@@ -310,14 +313,19 @@ export default function DesignDetailPage() {
     return [...fromDesign, ...fromHere].filter((p) => !removed.includes(p.viewerId))
   }, [scene, added, removed])
 
-  // Match each piece (catalog sku) to its shop product.
+  // Match each piece (catalog sku) to its shop product, with today's price and
+  // availability (the app's fetchFurnitureBySkus).
   const skuKey = Array.from(new Set(pieces.map((p) => p.sku))).sort().join(',')
   useEffect(() => {
     if (!skuKey) return
     let live = true
-    Promise.all(skuKey.split(',').map(async (sku) => [sku, await resolveSku(sku)] as const)).then((pairs) => {
-      if (live) setProducts((prev) => ({ ...prev, ...Object.fromEntries(pairs) }))
-    })
+    lookupFurniture(skuKey.split(','))
+      .then(({ items, missing }) => {
+        if (live) setShop((prev) => ({ ...prev, ...items, ...Object.fromEntries(missing.map((sku) => [sku, null])) }))
+      })
+      .catch(() => {
+        // the shop is unreachable: rows keep saying "Looking up…"; the sheet has its own retry
+      })
     return () => {
       live = false
     }
@@ -403,18 +411,15 @@ export default function DesignDetailPage() {
     setRenaming(false)
   }
 
-  const cartLine = (sku: string) => products[sku]?.variants?.[0]?.id
+  // The variant to buy: the one the backend matched to the sku, when it can be bought today.
+  const cartLine = (sku: string) => (shop[sku]?.purchasable ? shop[sku]!.variant_id : undefined)
   const meta = { source: 'design', room_id: data?.room?.room_id, design_id: designId }
-  const addAllToCart = async () => {
-    const variants = pieces.map((p) => cartLine(p.sku)).filter(Boolean) as string[]
-    if (variants.length === 0) {
-      toast.error(pieces.length ? 'None of these pieces are in the shop yet.' : 'This design has no furniture to add.')
+  const openShop = () => {
+    if (pieces.length === 0) {
+      toast.error('This design has no furniture to add.')
       return
     }
-    let ok = 0
-    for (const v of variants) if (await add(v, 1, meta)) ok += 1
-    const missing = pieces.length - ok
-    if (ok > 0) toast.success(`${ok} item${ok === 1 ? '' : 's'} added to cart${missing > 0 ? ` · ${missing} not in the shop yet` : ''}`)
+    setShopOpen(true)
   }
 
   if (loading) return <Shell><p className="text-sm">Loading…</p></Shell>
@@ -465,7 +470,7 @@ export default function DesignDetailPage() {
         </div>
         <div className="flex gap-3">
           <Tip text="Add furniture: pick a piece from the shop and place it in this design."><Button variant="outline" onClick={() => setPicker(true)}><Plus size={16} className="mr-1" /> Add furniture</Button></Tip>
-          <Tip text="Add whole room to cart: put every shop piece of this design in your cart."><Button onClick={addAllToCart} disabled={busy}>Add whole room to cart</Button></Tip>
+          <Tip text="Shop this design: every shop piece of this design, with today's prices, ready to add to your cart."><Button onClick={openShop} disabled={busy}>{pieces.length > 0 ? `Shop ${pieces.length} piece${pieces.length === 1 ? '' : 's'}` : 'Shop this design'}</Button></Tip>
         </div>
       </div>
 
@@ -543,8 +548,8 @@ export default function DesignDetailPage() {
           {pieces.length === 0 && <p className="text-sm text-[#8E8E8E]">No shop pieces in this design.</p>}
           <ul className="divide-y divide-[#e8e4dc]">
             {pieces.map((f) => {
-              const p = products[f.sku]
-              const img = (p ? productImage(p) : null) || f.image
+              const p = shop[f.sku]
+              const img = p?.thumbnail || f.image
               return (
                 <li key={f.viewerId} className={`py-3 flex gap-3 ${selected === f.viewerId ? 'bg-[#FCF9F2] -mx-2 px-2' : ''}`}>
                   <button className="w-16 h-16 bg-[#F5F4F0] shrink-0" onClick={() => viewer.current?.selectItem(f.viewerId)} aria-label="Select in the 3D view" title="Select in the 3D view">
@@ -558,10 +563,12 @@ export default function DesignDetailPage() {
                       {p?.title ?? f.name ?? f.sku}
                       {added[f.viewerId] && <span className="ml-1 text-[10px] uppercase tracking-wider text-[#D1903E]">added here</span>}
                     </p>
-                    <p className="text-xs text-[#4B4B4B]">{p ? formatPrice(productPrice(p)) : p === null ? 'Not in the shop yet' : 'Looking up…'}</p>
+                    <p className="text-xs text-[#4B4B4B]">
+                      {p === undefined ? 'Looking up…' : p === null ? 'Not in the shop yet' : !p.purchasable ? 'Not available' : `${formatPrice(p.price?.amount)}${p.in_stock === false ? ' · Made to order' : ''}`}
+                    </p>
                     <div className="flex gap-3 mt-1 text-xs">
                       {p && <Link href={`/shop/${p.handle}`} className="underline">View</Link>}
-                      {p && <Tip text="Add to cart: put this piece in your cart."><button disabled={busy} onClick={() => { const v = cartLine(f.sku); if (v) add(v, 1, meta) }} className="underline">Add to cart</button></Tip>}
+                      {p?.purchasable && <Tip text="Add to cart: put this piece in your cart."><button disabled={busy} onClick={() => { const v = cartLine(f.sku); if (v) add(v, 1, meta) }} className="underline">Add to cart</button></Tip>}
                       <Tip text="Remove: take this piece out of the design."><button onClick={() => viewer.current?.removeItem(f.viewerId)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Remove</button></Tip>
                     </div>
                   </div>
@@ -594,6 +601,10 @@ export default function DesignDetailPage() {
           <Tip text="Delete this design: remove it for good, here and in the app." className="mt-6"><button onClick={deleteDesign} className="text-xs text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Delete this design</button></Tip>
         </aside>
       </div>
+
+      {shopOpen && (
+        <DesignShopSheet pieces={pieces.map((f) => ({ sku: f.sku, name: f.name, image: f.image }))} designId={designId} roomId={data.room?.room_id} onClose={() => setShopOpen(false)} />
+      )}
 
       {picker && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setPicker(false)}>

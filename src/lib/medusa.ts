@@ -173,6 +173,68 @@ export async function resolveSku(sku: string): Promise<Product | null> {
   return products.find((p) => p.variants?.some((v) => v.sku === sku)) ?? null
 }
 
+// ---- Shop lookup by catalog sku (the app's fetchFurnitureBySkus) ---------------
+// GET /store/furniture?skus=a,b,c&region_id=…: the backend matches the variant's
+// sku (else the product's external_id) and says whether each piece can be
+// bought today. Up to 50 skus per call; `missing` are unknown or unpublished.
+
+/** One shop piece as /store/furniture answers (price in dollars, as the store shows). */
+export type ShopItem = {
+  sku: string
+  product_id: string
+  handle: string
+  variant_id: string
+  title: string
+  thumbnail: string | null
+  price: { amount: number; currency_code: string } | null
+  /** null: inventory not managed for this piece. */
+  in_stock: boolean | null
+  /** published, in this key's sales channel, priced and not out of stock. */
+  purchasable: boolean
+}
+
+const FURNITURE_BATCH = 50
+
+export async function lookupFurniture(skus: string[]): Promise<{ items: Record<string, ShopItem>; missing: string[] }> {
+  const unique = Array.from(new Set(skus.map((s) => s.trim()).filter(Boolean)))
+  const items: Record<string, ShopItem> = {}
+  const missing: string[] = []
+  for (let i = 0; i < unique.length; i += FURNITURE_BATCH) {
+    const batch = unique.slice(i, i + FURNITURE_BATCH)
+    const sp = new URLSearchParams({ skus: batch.join(','), region_id: MEDUSA_REGION_ID })
+    try {
+      const data = await storeFetch<{ items: ShopItem[]; missing: string[] }>(`/store/furniture?${sp.toString()}`, { auth: false })
+      for (const it of data.items ?? []) items[it.sku] = it
+      missing.push(...(data.missing ?? []))
+    } catch (e) {
+      // An older backend without the route: fall back to scanning the catalog,
+      // as the app does (no availability known, so every match is purchasable).
+      if (!(e instanceof ApiError && e.status === 404)) throw e
+      for (const sku of batch) {
+        const p = await resolveSku(sku)
+        const v = p?.variants?.find((x) => x.sku === sku) ?? p?.variants?.[0]
+        if (!p || !v) {
+          missing.push(sku)
+          continue
+        }
+        const amount = v.calculated_price?.calculated_amount
+        items[sku] = {
+          sku,
+          product_id: p.id,
+          handle: p.handle,
+          variant_id: v.id,
+          title: p.title,
+          thumbnail: productImage(p) || null,
+          price: typeof amount === 'number' ? { amount, currency_code: v.calculated_price?.currency_code ?? 'usd' } : null,
+          in_stock: null,
+          purchasable: typeof amount === 'number',
+        }
+      }
+    }
+  }
+  return { items, missing }
+}
+
 export async function listCollections() {
   try {
     const data = await storeFetch<{ collections: { id: string; title: string; handle: string }[] }>(

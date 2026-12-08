@@ -6,12 +6,20 @@ import { addLineItem, Cart, ensureCart, getStoredCartId, removeLineItem, updateL
 import { useAuth } from './AuthContext'
 import { toast } from '@/components/Toast'
 
+export type CartLineInput = { variantId: string; quantity: number; metadata?: Record<string, unknown> }
+
 type CartState = {
   cart: Cart | null
   count: number
   busy: boolean
   /** metadata: e.g. { source: 'design', room_id, design_id }, as the app sets from a design. */
   add: (variantId: string, quantity?: number, metadata?: Record<string, unknown>) => Promise<boolean>
+  /**
+   * Several lines in one go (Shop this design). Added one after another — the
+   * backend drops lines when they arrive at once — with no toast per line; the
+   * caller says what happened. Lines that could not be added are returned.
+   */
+  addMany: (lines: CartLineInput[]) => Promise<{ added: number; failed: CartLineInput[] }>
   update: (lineId: string, quantity: number) => Promise<void>
   remove: (lineId: string) => Promise<void>
   refresh: () => Promise<void>
@@ -59,6 +67,31 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cart, customer])
 
+  const addMany = useCallback(async (lines: CartLineInput[]) => {
+    const failed: CartLineInput[] = []
+    let added = 0
+    if (lines.length === 0) return { added, failed }
+    setBusy(true)
+    try {
+      let c = cart ?? (await ensureCart(customer))
+      for (const line of lines) {
+        try {
+          c = await addLineItem(c.id, line.variantId, line.quantity, line.metadata)
+          added += 1
+        } catch {
+          failed.push(line)
+        }
+      }
+      setCart(c)
+    } catch {
+      // no cart at all (backend down): nothing was added
+      return { added: 0, failed: lines }
+    } finally {
+      setBusy(false)
+    }
+    return { added, failed }
+  }, [cart, customer])
+
   const update = useCallback(async (lineId: string, quantity: number) => {
     if (!cart) return
     setBusy(true)
@@ -84,7 +117,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [cart])
 
   const count = useMemo(() => (cart?.items ?? []).reduce((n, i) => n + i.quantity, 0), [cart])
-  const value = useMemo(() => ({ cart, count, busy, add, update, remove, refresh, setCart }), [cart, count, busy, add, update, remove, refresh])
+  const value = useMemo(() => ({ cart, count, busy, add, addMany, update, remove, refresh, setCart }), [cart, count, busy, add, addMany, update, remove, refresh])
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }
 
