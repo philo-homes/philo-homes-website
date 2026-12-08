@@ -4,6 +4,7 @@
 // src/app/api/designs/*. Every call forwards the customer's Medusa token; the
 // API checks that the caller owns the user, room or design in the path.
 import { MEDUSA_PUBLISHABLE_KEY, MEDUSA_URL, PIPELINE_API } from './config'
+import type { RunProgressInfo } from './runProgress'
 
 /** One piece in a design's scene.json (catalog sku; centimetres, pipeline frame, Z-up). */
 export type FurnitureItem = {
@@ -68,14 +69,25 @@ export type Design = {
   thumbnail_url: string | null
   scene?: SceneJson | null
   error_info: string | null
-  /** single_item only: the candidates; `mode` says add or replace. */
-  result?: SingleItemResult | null
+  /** single_item: the candidates (`mode` says add or replace); whole_room: `furniture_list`, what was placed or left out. */
+  result?: (SingleItemResult & { furniture_list?: FurnitureList | null }) | null
   /** scene.json's version; every save sends it back as base_version. */
   version?: number
   /** POST /v1/designs/{id}/render: RUNNING, COMPLETE or FAILED (null before the first). */
   render_status?: string | null
   render_version?: number | null
   render_error?: string | null
+  /** Which part of its run a design being made is in (e.g. DESIGNING); absent on an older backend. */
+  stage?: string | null
+  /** The backend's weighted progress of the run, when it sends one. */
+  progress?: RunProgressInfo | null
+}
+
+/** A whole-room design's result.furniture_list: what the placement left out (the Swap outcome). */
+export type FurnitureList = {
+  skipped?: Array<{ name?: string; label?: string; reason?: string }>
+  unresolved?: unknown[]
+  auto_added?: Array<{ label?: string }>
 }
 
 /** A shop piece a single_item design suggests (no position: the room decides). */

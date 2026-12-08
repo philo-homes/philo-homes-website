@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCapture, getRoom, listCategories } from '@/lib/designs'
+import { getCapture, getRoom, listCategories, listDesigns } from '@/lib/designs'
 import { designError, signIn, tokenOf } from '@/lib/designErrors'
 import { designsSupported } from '@/lib/designModes'
+import { templateIdOf } from '@/lib/swapTemplates'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,7 +17,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ roomId: str
     const room = await getRoom(token, roomId)
     const taskId = room.current_capture_id ?? room.current_capture?.task_id
     if (!taskId) return NextResponse.json({ message: "This room's 3D model isn't ready yet." }, { status: 409 })
-    const [capture, categories] = await Promise.all([getCapture(token, taskId), listCategories(token, room.room_type).catch(() => [])])
+    const [capture, categories, designs] = await Promise.all([
+      getCapture(token, taskId),
+      listCategories(token, room.room_type).catch(() => []),
+      listDesigns(token, taskId).catch(() => []),
+    ])
+    const live = designs.filter((d) => d.status !== 'DELETED')
     return NextResponse.json({
       room: { room_id: room.room_id, name: room.name, room_type: room.room_type, designs_supported: designsSupported(room.room_type) },
       task_id: taskId,
@@ -28,6 +34,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ roomId: str
       room_furniture: (capture.room_furniture ?? []).filter((p) => p.group === 'furniture'),
       // The app's fallback when the service does not answer.
       categories: categories.length ? categories : ['Nightstand', 'Chair', 'Side Table', 'Lamp'],
+      // Swap the whole room: templates this room already has a design of (one per template), and whether a run is going.
+      templates_used: live.filter((d) => d.status !== 'FAILED' && templateIdOf(d)).map((d) => ({ template_id: templateIdOf(d)!, design_id: d.design_id, status: d.status })),
+      run_in_progress: live.some((d) => d.status === 'RUNNING' || d.status === 'PREPARING'),
     })
   } catch (e) {
     return designError(e, 'Could not load this room.')

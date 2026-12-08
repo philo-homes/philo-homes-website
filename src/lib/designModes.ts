@@ -53,7 +53,8 @@ type DesignLike = {
 
 /** Which of the five modes made this design (null: none the customer would recognise). */
 export function designMode(d: DesignLike): DesignModeKey | null {
-  if (d.design_type === 'whole_room') return 'whole'
+  // A whole-room design made from a template is a Swap (the app's isSwapDesign).
+  if (d.design_type === 'whole_room') return d.request?.template ? 'swap' : 'whole'
   if (d.design_type === 'manual') {
     if (d.name?.startsWith(SWAP_PREFIX)) return 'swap'
     if (d.name?.startsWith(REPLACE_PREFIX)) return 'replace'

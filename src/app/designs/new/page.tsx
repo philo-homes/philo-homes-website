@@ -9,6 +9,8 @@
 //    named "Replace: …" with the scene as it stands.
 //  - Add: pick up to 3 kinds of furniture, get suggestions, place one in the
 //    3D room yourself, then save it into its single_item design.
+//  - Swap the whole room ("Use a template"): pick a template; the backend
+//    places its pieces in the room in about 5 minutes (SwapTemplatesPanel).
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
@@ -18,6 +20,7 @@ import Shell from '@/components/Shell'
 import { Button } from '@/components/Section'
 import Tip from '@/components/Tip'
 import { toast } from '@/components/Toast'
+import SwapTemplatesPanel, { type TemplateUsed } from '@/components/SwapTemplatesPanel'
 import { useAuth } from '@/context/AuthContext'
 import { formatPrice } from '@/lib/format'
 import { DESIGN_MODES, roomTypeLabel } from '@/lib/designModes'
@@ -34,6 +37,9 @@ type Start = {
   room_width: number | null
   room_furniture: RoomFurniturePiece[]
   categories: string[]
+  /** Swap: templates this room already has a design of, and whether a run is going. */
+  templates_used?: TemplateUsed[]
+  run_in_progress?: boolean
 }
 type Made = { design_id: string; status: string; version: number; result: SingleItemResult | null; error: string | null }
 
@@ -111,7 +117,8 @@ function NewDesign() {
   const params = useSearchParams()
   const router = useRouter()
   const roomId = params.get('room') ?? ''
-  const mode = params.get('mode') === 'add' ? 'add' : 'replace'
+  const wanted = params.get('mode')
+  const mode: 'replace' | 'add' | 'swap' = wanted === 'add' || wanted === 'swap' ? wanted : 'replace'
   const { customer, token, loading } = useAuth()
   const viewer = useRef<AppViewerHandle>(null)
   const [start, setStart] = useState<Start | null>(null)
@@ -462,12 +469,23 @@ function NewDesign() {
           <p className="text-[11px] text-[#8E8E8E] mt-2">
             {mode === 'replace'
               ? 'Click a boxed piece (or pick it on the right), find replacements, then click one to see it in your room.'
-              : 'Pick kinds of furniture, find pieces, then click one: drag it where you want it and turn it with the buttons on the left.'}
+              : mode === 'add'
+                ? 'Pick kinds of furniture, find pieces, then click one: drag it where you want it and turn it with the buttons on the left.'
+                : 'Your room as scanned. Pick a template on the right; its pieces are placed in this room for you.'}
           </p>
         </div>
 
         <aside className="lg:col-span-4">
-          {mode === 'replace' ? (
+          {mode === 'swap' ? (
+            <SwapTemplatesPanel
+              roomType={room.room_type}
+              taskId={start.task_id}
+              token={token!}
+              used={start.templates_used ?? []}
+              runInProgress={!!start.run_in_progress}
+              onStarted={(id) => router.push(`/designs/${id}`)}
+            />
+          ) : mode === 'replace' ? (
             <>
               <h2 className="text-lg mb-3" style={{ fontFamily: "'Henry Trial', serif" }}>Pieces of your room</h2>
               <ul className="divide-y divide-[#e8e4dc] mb-6">

@@ -17,6 +17,8 @@ import { lookupFurniture, ShopItem, storeFetch } from '@/lib/medusa'
 import DesignShopSheet from '@/components/DesignShopSheet'
 import { formatPrice } from '@/lib/format'
 import { modeLabel, roomTypeLabel } from '@/lib/designModes'
+import { runCaption, runProgress, type RunProgressInfo } from '@/lib/runProgress'
+import { swapTemplate, type SwapMissing } from '@/lib/swapTemplates'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
 
 // The app's viewer runs in an iframe; nothing of it renders on the server.
@@ -43,6 +45,12 @@ type Payload = {
   scene: SceneJson | null
   room_furniture: RoomFurniturePiece[]
   room: { room_id: string; name: string | null; room_type: string; room_length: number | null; room_width: number | null } | null
+  // A run in progress (the app's progress bar), and a Swap's template and outcome.
+  created_at: string
+  stage: string | null
+  progress: RunProgressInfo | null
+  template_id: string | null
+  left_out: { missing: SwapMissing[]; notShown: string[] }
 }
 
 const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -189,6 +197,32 @@ export default function DesignDetailPage() {
     }, 10000)
     return () => clearInterval(t)
   }, [renderRunning, token, designId])
+
+  // A design being made (a Swap placing its pieces, a whole room designing):
+  // poll every 10 s like the app; reload the page's data once it settles.
+  const making = !!data && !data.scene?.roomUrl && (data.status === 'RUNNING' || data.status === 'PREPARING')
+  const [tick, setTick] = useState(0)
+  const shownFraction = useRef(0)
+  useEffect(() => {
+    if (!making || !token) return
+    const t = setInterval(async () => {
+      const r = await fetch(`/api/designs/${designId}?lite=1`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }).catch(() => null)
+      if (!r?.ok) return
+      const d = await r.json()
+      if (d.status !== 'RUNNING' && d.status !== 'PREPARING') {
+        setLoad((n) => n + 1)
+        return
+      }
+      setData((prev) => (prev ? { ...prev, status: d.status, stage: d.stage ?? null, progress: d.progress ?? null } : prev))
+      setTick((n) => n + 1)
+    }, 10000)
+    // The clock-based estimate moves between polls too.
+    const c = setInterval(() => setTick((n) => n + 1), 2000)
+    return () => {
+      clearInterval(t)
+      clearInterval(c)
+    }
+  }, [making, token, designId])
 
   const renderPhotos = async () => {
     if (!token || !data) return
@@ -426,10 +460,54 @@ export default function DesignDetailPage() {
   if (!customer) return <Shell><p className="text-sm"><Link href={`/login?next=/designs/${designId}`} className="underline">Sign in</Link> to open this design.</p></Shell>
   if (error) return <Shell><p className="text-sm text-red-600">{error}</p></Shell>
   if (!data) return <Shell wide><div className="w-full aspect-[16/10] bg-[#F5F4F0] animate-pulse" /></Shell>
+  const tpl = swapTemplate(data.template_id)
+  const crumbsTo = data.room ? `/designs?type=${encodeURIComponent(data.room.room_type)}&room=${data.room.room_id}${data.mode ? `&mode=${data.mode}` : ''}` : '/designs'
   if (data.status === 'FAILED') {
-    return <Shell><p className="text-sm">This design failed to generate. Try it again from the room in the app.</p></Shell>
+    return (
+      <Shell>
+        <p className="text-sm">
+          {tpl ? `${tpl.name} could not be put in this room this time.` : 'This design failed to generate.'}
+          {data.error ? ` (${data.error})` : ''}
+        </p>
+        <div className="flex flex-wrap gap-4 mt-4 text-sm">
+          {tpl && data.room && <Link href={`/designs/new?room=${data.room.room_id}&mode=swap`} className="underline">Try again</Link>}
+          {!tpl && <span className="text-[#4B4B4B]">Try it again from the room in the app.</span>}
+          <Link href={crumbsTo} className="underline">Back to the room</Link>
+          <button onClick={deleteDesign} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Delete this design</button>
+        </div>
+      </Shell>
+    )
   }
   if (!scene) {
+    if (making) {
+      void tick
+      const p = runProgress(data)
+      // The bar never goes back within one visit.
+      shownFraction.current = Math.max(shownFraction.current, p.fraction)
+      const pct = Math.round(shownFraction.current * 100)
+      return (
+        <Shell>
+          <p className="text-xs text-[#8E8E8E] mb-4"><Link href="/designs" className="hover:text-[#10182B]">My Designs</Link>{' / '}<Link href={crumbsTo} className="hover:text-[#10182B]">{data.room?.name || roomTypeLabel(data.room?.room_type)}</Link>{' / '}<span className="text-[#10182B]">{data.name || 'New design'}</span></p>
+          <h1 className="text-3xl mb-2" style={{ fontFamily: "'Henry Trial', serif" }}>{data.name || (tpl ? `Swap: ${tpl.name}` : 'Your design')}</h1>
+          <p className="text-sm text-[#4B4B4B] mb-6">{tpl ? `Putting ${tpl.name}'s pieces in your room.` : 'The AI is designing your room.'} You can leave this page; the design shows under My Designs and in the app when it is done.</p>
+          <div className="max-w-xl">
+            <div className="h-2 bg-[#F0EDE6] overflow-hidden"><div className="h-full bg-[#D1903E] transition-[width] duration-1000" style={{ width: `${Math.max(2, pct)}%` }} /></div>
+            <p className="text-xs text-[#4B4B4B] mt-2">{pct}% · {runCaption(p)}</p>
+          </div>
+          {tpl && (
+            <div className="mt-8 flex gap-4 items-start max-w-xl">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={tpl.image} alt="" className="w-40 aspect-[4/3] object-cover bg-[#F5F4F0]" />
+              <div className="text-sm text-[#4B4B4B]">
+                <p style={{ fontFamily: "'Henry Trial', serif" }} className="text-base text-[#10182B]">{tpl.name}</p>
+                <p>{tpl.blurb}</p>
+                <p className="text-xs text-[#8E8E8E] mt-2">Its pieces stand where yours do. To get photos of the finished design, open it in 3D and click Render photos.</p>
+              </div>
+            </div>
+          )}
+        </Shell>
+      )
+    }
     const label = data.status === 'COMPLETE' ? 'finishing up' : `still ${data.status.toLowerCase().replace(/_/g, ' ')}`
     return <Shell><p className="text-sm">This design is {label}. Check back in a few minutes.</p></Shell>
   }
@@ -517,7 +595,7 @@ export default function DesignDetailPage() {
           <TipHint className="mt-1 text-[11px]!" />
           {data.can_render && (
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Tip text="Render photos: realistic photos of this design as saved. Whole-room designs get theirs automatically.">
+              <Tip text="Render photos: realistic photos of this design as saved. AI whole-room designs get theirs automatically; a template's are made when you ask.">
                 <Button variant="outline" onClick={renderPhotos} disabled={rendering || renderRunning}>
                   {renderRunning ? 'Rendering…' : data.render_status === 'COMPLETE' || images.length ? 'Render again' : 'Render photos'}
                 </Button>
@@ -576,6 +654,19 @@ export default function DesignDetailPage() {
               )
             })}
           </ul>
+          {(data.left_out.missing.length > 0 || data.left_out.notShown.length > 0) && (
+            <div className="mt-6 text-xs text-[#4B4B4B] bg-[#FCF9F2] p-4">
+              {data.left_out.missing.length > 0 && (
+                <>
+                  <p className="mb-1">Not in this design:</p>
+                  <ul className="list-disc ml-4 space-y-0.5">
+                    {data.left_out.missing.map((m, i) => <li key={i}>{m.name} ({m.reason})</li>)}
+                  </ul>
+                </>
+              )}
+              {data.left_out.notShown.length > 0 && <p className={data.left_out.missing.length ? 'mt-2' : ''}>Not in the shop yet: {data.left_out.notShown.join(', ')}.</p>}
+            </div>
+          )}
           {deletedRoom.length > 0 && (
             <div className="mt-6">
               <h3 className="text-sm mb-2">Deleted from the real room</h3>

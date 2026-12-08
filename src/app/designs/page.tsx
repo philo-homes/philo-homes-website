@@ -38,10 +38,13 @@ const STATUS_LABEL: Record<string, string> = {
 const BUILD_LABEL: Record<string, string> = {
   UPLOADING: 'Uploading', NOT_BUILT: 'Not built yet', QUEUED: 'Waiting to build', BUILDING: 'Building the 3D room', FAILED: 'Build failed',
 }
-// A design can be opened once it has a scene: COMPLETE, or a manual draft.
-const openable = (d: Design) => d.status === 'COMPLETE' || (d.status === 'DRAFT' && d.design_type === 'manual')
+// A design can be opened once it has a scene (COMPLETE, or a manual draft);
+// one being made opens on its progress.
+const openable = (d: Design) => d.status === 'COMPLETE' || (d.status === 'DRAFT' && d.design_type === 'manual') || d.status === 'RUNNING' || d.status === 'PREPARING'
 // Modes the website can start a design in (the others are made in the app).
-const MAKE_HERE: DesignModeKey[] = ['replace', 'add']
+const MAKE_HERE: DesignModeKey[] = ['replace', 'add', 'swap']
+// The button that starts one (the app says "Use a template" for Swap).
+const makeLabel = (mode: DesignModeKey, label: string) => (mode === 'swap' ? '+ Use a template' : `+ New ${label} design`)
 const roomName = (r: Room) => r.name || roomTypeLabel(r.room_type)
 const href = (q: Record<string, string | undefined>) => {
   const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString()
@@ -157,20 +160,20 @@ function DesignsBrowser() {
               <p className="text-xs text-[#8E8E8E]">{info.blurb}</p>
               {MAKE_HERE.includes(mode) && (
                 <Link href={`/designs/new?room=${room.room_id}&mode=${mode}`} className="px-4 py-2 text-sm bg-[#D1903E] text-white hover:opacity-90">
-                  + New {info.label} design
+                  {makeLabel(mode, info.label)}
                 </Link>
               )}
             </div>
             {list.length === 0 ? (
               <p className="text-sm text-[#4B4B4B] bg-[#FCF9F2] p-6">
                 No {info.label} designs for this room yet.{' '}
-                {MAKE_HERE.includes(mode) ? <>Start one here with <b>New {info.label} design</b>, or in the Philo Homes app.</> : <>In the Philo Homes app, open this room and tap <b>{info.label}</b> — the design shows up here.</>}
+                {MAKE_HERE.includes(mode) ? <>Start one here with <b>{makeLabel(mode, info.label).replace(/^\+ /, '')}</b>, or in the Philo Homes app.</> : <>In the Philo Homes app, open this room and tap <b>{info.label}</b> — the design shows up here.</>}
               </p>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
                 {list.map((d) => (
                   <Link key={d.design_id} href={openable(d) ? `/designs/${d.design_id}` : '#'} className={`group block ${!openable(d) ? 'cursor-default' : ''}`}>
-                    <Cover src={d.preview} label={d.status === 'FAILED' ? 'This design failed to generate.' : openable(d) ? 'Open to view in 3D' : `${STATUS_LABEL[d.status] ?? d.status}…`}>
+                    <Cover src={d.preview} label={d.status === 'FAILED' ? 'This design failed to generate.' : d.status === 'RUNNING' || d.status === 'PREPARING' ? `${STATUS_LABEL[d.status]}… open to see its progress` : openable(d) ? 'Open to view in 3D' : `${STATUS_LABEL[d.status] ?? d.status}…`}>
                       <span className={`absolute top-2 left-2 text-[10px] uppercase tracking-wider px-2 py-0.5 ${d.status === 'COMPLETE' ? 'bg-white/90' : d.status === 'FAILED' ? 'bg-red-100 text-red-700' : 'bg-[#E5C68C]'}`}>
                         {STATUS_LABEL[d.status] ?? d.status}
                       </span>

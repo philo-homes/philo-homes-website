@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server'
-import { createDesign, putScene } from '@/lib/designs'
+import { createDesign, listDesigns, putScene } from '@/lib/designs'
 import { designError, signIn, tokenOf } from '@/lib/designErrors'
+import { SWAP_PREFIX, swapTemplate, templateIdOf } from '@/lib/swapTemplates'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,6 +12,7 @@ const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() && v
 //  { task_id, kind: 'replace', node, category? }     Replace a piece: suggestions for one of the room's pieces
 //  { task_id, kind: 'add', categories: [..] }         Add a piece: suggestions of up to 3 kinds
 //  { task_id, kind: 'manual', name, scene }           Save Design after replacing: a manual design and its scene
+//  { task_id, kind: 'swap', template_id }             Swap the whole room: the backend places a template's pieces (about 5 min)
 export async function POST(req: NextRequest) {
   const token = tokenOf(req)
   if (!token) return signIn()
@@ -47,6 +49,23 @@ export async function POST(req: NextRequest) {
       }
       const saved = await putScene(token, d.design_id, d.version ?? 0, scene)
       return NextResponse.json(slim(saved))
+    }
+    if (b.kind === 'swap') {
+      const tpl = swapTemplate(str(b.template_id, 50))
+      if (!tpl) return NextResponse.json({ message: 'Pick a template.' }, { status: 400 })
+      if (tpl.skus.length === 0) return NextResponse.json({ message: `${tpl.name} cannot be applied yet.`, code: 'TEMPLATE_COMING_SOON' }, { status: 400 })
+      // One design per template per room (the app's askTemplate): a second
+      // Apply would only make the same placement again, and cost a run.
+      const have = (await listDesigns(token, taskId).catch(() => [])).find((d) => d.status !== 'FAILED' && d.status !== 'DELETED' && templateIdOf(d) === tpl.id)
+      if (have) {
+        const running = have.status === 'RUNNING' || have.status === 'PREPARING'
+        return NextResponse.json(
+          { message: running ? `A design of ${tpl.name} is being made for this room.` : `This room already has a design of ${tpl.name}.`, code: 'TEMPLATE_EXISTS', design_id: have.design_id },
+          { status: 409 },
+        )
+      }
+      const d = await createDesign(token, taskId, { design_type: 'whole_room', template: { id: tpl.id, skus: tpl.skus }, name: `${SWAP_PREFIX}${tpl.name}` })
+      return NextResponse.json(slim(d))
     }
     return NextResponse.json({ message: 'Unknown kind of design.' }, { status: 400 })
   } catch (e) {
