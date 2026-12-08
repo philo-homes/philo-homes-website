@@ -11,20 +11,27 @@
 //    3D room yourself, then save it into its single_item design.
 //  - Swap the whole room ("Use a template"): pick a template; the backend
 //    places its pieces in the room in about 5 minutes (SwapTemplatesPanel).
+//  - Whole room: a theme or a Reference Style photo; the AI furnishes the room
+//    and renders it in 20–30 minutes (WholeRoomPanel).
+//  - Design myself (the app's Arrange myself): the room as scanned in edit
+//    mode, its own pieces movable or removable, shop pieces placed from the
+//    catalog; Save makes a manual design with that scene (saveArrangement).
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { RotateCcw, RotateCw } from 'lucide-react'
+import { Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import Shell from '@/components/Shell'
 import { Button } from '@/components/Section'
 import Tip from '@/components/Tip'
 import { toast } from '@/components/Toast'
 import SwapTemplatesPanel, { type TemplateUsed } from '@/components/SwapTemplatesPanel'
+import WholeRoomPanel from '@/components/WholeRoomPanel'
+import CatalogPicker from '@/components/CatalogPicker'
 import { useAuth } from '@/context/AuthContext'
 import { formatPrice } from '@/lib/format'
 import { DESIGN_MODES, roomTypeLabel } from '@/lib/designModes'
-import type { Candidate, RoomFurniturePiece, SingleItemResult } from '@/lib/designs'
+import type { Candidate, CatalogItem, RoomFurniturePiece, SingleItemResult } from '@/lib/designs'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
 
 const AppViewer = dynamic(() => import('@/components/AppViewer'), { ssr: false, loading: () => <div className="w-full aspect-[16/10] bg-[#f5f5f5]" /> })
@@ -36,10 +43,14 @@ type Start = {
   room_length: number | null
   room_width: number | null
   room_furniture: RoomFurniturePiece[]
+  /** Every piece the room came with (Design myself: movable and deletable). */
+  room_pieces?: RoomFurniturePiece[]
   categories: string[]
   /** Swap: templates this room already has a design of, and whether a run is going. */
   templates_used?: TemplateUsed[]
   run_in_progress?: boolean
+  /** Whole room: a Reference Style photo may be used. */
+  custom_style_available?: boolean
 }
 type Made = { design_id: string; status: string; version: number; result: SingleItemResult | null; error: string | null }
 
@@ -118,7 +129,7 @@ function NewDesign() {
   const router = useRouter()
   const roomId = params.get('room') ?? ''
   const wanted = params.get('mode')
-  const mode: 'replace' | 'add' | 'swap' = wanted === 'add' || wanted === 'swap' ? wanted : 'replace'
+  const mode: 'replace' | 'add' | 'swap' | 'whole' | 'manual' = wanted === 'add' || wanted === 'swap' || wanted === 'whole' || wanted === 'manual' ? wanted : 'replace'
   const { customer, token, loading } = useAuth()
   const viewer = useRef<AppViewerHandle>(null)
   const [start, setStart] = useState<Start | null>(null)
@@ -143,6 +154,14 @@ function NewDesign() {
   const placingRef = useRef(placing)
   placingRef.current = placing
 
+  // Design myself.
+  const [picker, setPicker] = useState(false)
+  const [added, setAdded] = useState<Record<string, CatalogItem>>({}) // viewer id -> the catalog piece placed
+  const [removedHere, setRemovedHere] = useState<string[]>([]) // viewer ids / 'node:N' deleted
+  const [selected, setSelected] = useState<string | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const addSeq = useRef(0)
+
   useEffect(() => {
     if (!token || !roomId) return
     fetch(`/api/rooms/${roomId}/start`, authed(token))
@@ -163,6 +182,20 @@ function NewDesign() {
   useEffect(() => {
     if (ready) viewer.current?.setRoomCut(cut)
   }, [cut, ready])
+
+  // Design myself: edit mode with the room's own pieces as targets (sent again
+  // a little later, as the design page does, in case the viewer was settling).
+  useEffect(() => {
+    if (!ready || mode !== 'manual' || !start) return
+    const list = (start.room_pieces ?? start.room_furniture).map((p) => ({ node: p.node }))
+    const send = () => {
+      viewer.current?.setEditMode(true)
+      viewer.current?.setArrangeTargets(list)
+    }
+    send()
+    const timers = [1500, 4000].map((ms) => setTimeout(send, ms))
+    return () => timers.forEach(clearTimeout)
+  }, [ready, mode, start])
 
   // Replace: boxes around the room's pieces (a swapped one boxed on its
   // replacement), sent again a little later as the app does.
@@ -217,8 +250,29 @@ function NewDesign() {
           toast.error('That piece could not be loaded.')
           setPlacing(null)
         }
+        setAdded((prev) => {
+          if (!(ev.id in prev)) return prev
+          const next = { ...prev }
+          delete next[ev.id]
+          return next
+        })
+        break
+      case 'selected':
+        setSelected(ev.id ?? null)
+        break
+      case 'confirmed':
+        setSelected(null)
+        break
+      case 'removed':
+      case 'hidden':
+        setSelected((prev) => (prev === ev.id ? null : prev))
+        setRemovedHere((prev) => (prev.includes(ev.id) ? prev : [...prev, ev.id]))
+        break
+      case 'restored':
+        setRemovedHere((prev) => prev.filter((k) => k !== ev.id))
         break
     }
+    if (['moved', 'rotated', 'hidden', 'removed', 'restored', 'placed'].includes(ev.type)) setDirty(true)
   }, [])
 
   // ---- Replace a piece
@@ -389,6 +443,50 @@ function NewDesign() {
     }
   }
 
+  // ---- Design myself
+
+  const placeFromCatalog = (c: CatalogItem) => {
+    const viewerId = `${c.sku}#w${++addSeq.current}`
+    setAdded((prev) => ({ ...prev, [viewerId]: c }))
+    viewer.current?.setEditMode(true)
+    viewer.current?.placeItem({ id: viewerId, url: c.model_3d_url, klass: 'floor' })
+    setPicker(false)
+  }
+
+  const saveArrangement = async () => {
+    if (!token || !start) return
+    setSaving(true)
+    try {
+      viewer.current?.selectItem(null)
+      let exp: ViewerSceneExport
+      try {
+        exp = await viewer.current!.exportScene()
+      } catch {
+        toast.error('The 3D scene could not be read. Please try again.')
+        return
+      }
+      // The app's sceneJsonFromExport with no base design: every piece is new (source: manual).
+      const scene = {
+        hiddenRoomNodes: exp.hiddenRoomNodes,
+        furnitureUrls: exp.items.map((it) => {
+          const c = added[it.id]
+          return { source: 'manual', name: c?.name, price: c?.price ?? null, originalPrice: c?.original_price ?? null, image: c?.image_url ?? null, id: skuOf(it.id), url: it.url, position: it.position, rotation: it.rotation, scale: [1, 1, 1] }
+        }),
+      }
+      if (scene.furnitureUrls.length === 0 && scene.hiddenRoomNodes.length === 0) {
+        toast.error('Nothing to save yet: add a piece or change the room first.')
+        return
+      }
+      const d = await json(await fetch('/api/designs/create', authed(token, { method: 'POST', body: JSON.stringify({ task_id: start.task_id, kind: 'manual', scene }) })))
+      toast.success('Design saved — the app shows it too.')
+      router.push(`/designs/${d.design_id}`)
+    } catch (e: any) {
+      toast.error(e.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   // ---- Page
 
   if (loading) return <p className="text-sm">Loading…</p>
@@ -439,6 +537,27 @@ function NewDesign() {
                   <button className={chip(cut.ceiling)} onClick={() => setCut((c) => ({ ...c, ceiling: !c.ceiling }))}>{cut.ceiling ? 'Ceiling off' : 'Ceiling'}</button>
                   <button className={chip(cut.walls)} onClick={() => setCut((c) => ({ ...c, walls: !c.walls }))}>{cut.walls ? 'Walls off' : 'Walls'}</button>
                 </div>
+                {mode === 'manual' && selected && (
+                  <div className="absolute left-3 top-1/2 -translate-y-1/2 flex flex-col gap-2">
+                    {ROTATIONS.map(([deg, label]) => (
+                      <Tip key={deg} text={`${label}: turn the selected piece.`}>
+                        <button className={`${chip()} flex items-center gap-1`} onClick={() => viewer.current?.rotateItem(deg)} aria-label={label}>
+                          {deg < 0 ? <RotateCcw size={12} /> : <RotateCw size={12} />} {Math.abs(deg)}°
+                        </button>
+                      </Tip>
+                    ))}
+                    <Tip text="Delete: take the selected piece out of this design.">
+                      <button className={`${chip()} flex items-center justify-center`} onClick={() => viewer.current?.removeItem(selected)} aria-label="Delete this piece"><Trash2 size={14} className="text-red-600" /></button>
+                    </Tip>
+                  </div>
+                )}
+                {mode === 'manual' && dirty && (
+                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-3 bg-white/95 shadow px-4 py-2 rounded-full text-xs items-center whitespace-nowrap">
+                    <Tip text="Undo: take back your last change."><button className="underline" onClick={() => viewer.current?.undoArrange()}>Undo</button></Tip>
+                    <span className="text-[#8E8E8E]">Unsaved</span>
+                    <button disabled={saving} className="bg-[#D1903E] text-white px-3 py-1 rounded-full disabled:opacity-60" onClick={saveArrangement}>{saving ? 'Saving…' : 'Save Design'}</button>
+                  </div>
+                )}
                 {mode === 'add' && placing?.shown && (
                   <div className="absolute left-3 top-1/2 -translate-y-1/2 flex flex-col gap-2">
                     {ROTATIONS.map(([deg, label]) => (
@@ -471,12 +590,70 @@ function NewDesign() {
               ? 'Click a boxed piece (or pick it on the right), find replacements, then click one to see it in your room.'
               : mode === 'add'
                 ? 'Pick kinds of furniture, find pieces, then click one: drag it where you want it and turn it with the buttons on the left.'
-                : 'Your room as scanned. Pick a template on the right; its pieces are placed in this room for you.'}
+                : mode === 'manual'
+                  ? 'Click a piece to select it, drag it to move it, turn or delete it with the buttons on the left. Add pieces from the shop on the right, then Save Design.'
+                  : mode === 'whole'
+                    ? 'Your room as scanned. Choose a style on the right; the AI furnishes the whole room and makes its photos.'
+                    : 'Your room as scanned. Pick a template on the right; its pieces are placed in this room for you.'}
           </p>
         </div>
 
         <aside className="lg:col-span-4">
-          {mode === 'swap' ? (
+          {mode === 'whole' ? (
+            <WholeRoomPanel
+              roomType={room.room_type}
+              taskId={start.task_id}
+              token={token!}
+              customStyleAvailable={!!start.custom_style_available}
+              hasRoomPieces={(start.room_pieces ?? start.room_furniture).length > 0}
+              runInProgress={!!start.run_in_progress}
+              onStarted={(id) => router.push(`/designs/${id}`)}
+            />
+          ) : mode === 'manual' ? (
+            <>
+              <Tip text="Add furniture: pick a piece from the shop and place it in this room."><Button variant="outline" onClick={() => setPicker(true)} className="w-full mb-4"><Plus size={16} className="mr-1" /> Add furniture</Button></Tip>
+              <h2 className="text-lg mb-3" style={{ fontFamily: "'Henry Trial', serif" }}>From the shop</h2>
+              {Object.keys(added).filter((id) => !removedHere.includes(id)).length === 0 ? (
+                <p className="text-sm text-[#8E8E8E]">No shop pieces yet. Add furniture, or move and take out the room&apos;s own pieces, then Save Design.</p>
+              ) : (
+                <ul className="divide-y divide-[#e8e4dc]">
+                  {Object.entries(added).filter(([id]) => !removedHere.includes(id)).map(([id, c]) => (
+                    <li key={id} className={`py-3 flex gap-3 items-center ${selected === id ? 'bg-[#FCF9F2] -mx-2 px-2' : ''}`}>
+                      <button className="w-14 h-14 bg-[#F5F4F0] shrink-0 overflow-hidden" onClick={() => viewer.current?.selectItem(id)} title="Select in the 3D view">
+                        {c.image_url && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={c.image_url} alt="" className="w-full h-full object-cover" />
+                        )}
+                      </button>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm truncate">{c.name}</p>
+                        <p className="text-xs text-[#4B4B4B]">{c.price != null ? formatPrice(c.price) : ''}</p>
+                      </div>
+                      <button onClick={() => viewer.current?.removeItem(id)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1 text-xs"><Trash2 size={12} /> Remove</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {removedHere.filter((k) => k.startsWith('node:')).length > 0 && (
+                <div className="mt-6">
+                  <h3 className="text-sm mb-2">Taken out of the real room</h3>
+                  <ul className="divide-y divide-[#e8e4dc]">
+                    {removedHere.filter((k) => k.startsWith('node:')).map((key) => {
+                      const rp = (start.room_pieces ?? start.room_furniture).find((p) => `node:${p.node}` === key)
+                      return (
+                        <li key={key} className="py-2 flex items-center gap-3 text-sm">
+                          <span className="flex-1 truncate">{rp ? pieceLabel(rp.name || rp.category) : key}</span>
+                          <button className="underline text-xs" onClick={() => viewer.current?.restoreDeleted(key)}>Restore</button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )}
+              <Button className="w-full mt-6" onClick={saveArrangement} disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save Design'}</Button>
+              {picker && <CatalogPicker token={token!} roomType={room.room_type} onPick={placeFromCatalog} onClose={() => setPicker(false)} />}
+            </>
+          ) : mode === 'swap' ? (
             <SwapTemplatesPanel
               roomType={room.room_type}
               taskId={start.task_id}

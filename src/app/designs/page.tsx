@@ -19,6 +19,7 @@ type Design = {
   status: string
   name: string | null
   preview: string | null
+  unseen?: boolean
 }
 type Room = {
   room_id: string
@@ -29,6 +30,8 @@ type Room = {
   ready: boolean
   build_state: string | null
   designs_supported: boolean
+  sample?: boolean
+  unseen?: boolean
   designs: Design[]
 }
 
@@ -42,9 +45,9 @@ const BUILD_LABEL: Record<string, string> = {
 // one being made opens on its progress.
 const openable = (d: Design) => d.status === 'COMPLETE' || (d.status === 'DRAFT' && d.design_type === 'manual') || d.status === 'RUNNING' || d.status === 'PREPARING'
 // Modes the website can start a design in (the others are made in the app).
-const MAKE_HERE: DesignModeKey[] = ['replace', 'add', 'swap']
-// The button that starts one (the app says "Use a template" for Swap).
-const makeLabel = (mode: DesignModeKey, label: string) => (mode === 'swap' ? '+ Use a template' : `+ New ${label} design`)
+const MAKE_HERE: DesignModeKey[] = ['whole', 'replace', 'add', 'manual', 'swap']
+// The button that starts one (the app says "Use a template" for Swap and "Arrange myself" for Design myself).
+const makeLabel = (mode: DesignModeKey, label: string) => (mode === 'swap' ? '+ Use a template' : mode === 'manual' ? '+ Arrange it myself' : `+ New ${label} design`)
 const roomName = (r: Room) => r.name || roomTypeLabel(r.room_type)
 const href = (q: Record<string, string | undefined>) => {
   const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString()
@@ -205,7 +208,7 @@ function DesignsBrowser() {
                 <Cover src={r.cover_url} label={r.ready ? 'No picture yet' : BUILD_LABEL[r.build_state ?? ''] ?? 'In progress'}>
                   {!r.ready && <span className="absolute top-2 left-2 text-[10px] uppercase tracking-wider px-2 py-0.5 bg-[#E5C68C]">{BUILD_LABEL[r.build_state ?? ''] ?? 'In progress'}</span>}
                 </Cover>
-                <p className="text-sm mt-2">{roomName(r)}</p>
+                <p className="text-sm mt-2">{roomName(r)}{r.sample && <span className="ml-2 text-[10px] uppercase tracking-wider text-[#8E8E8E]">Sample</span>}</p>
                 <p className="text-xs text-[#8E8E8E]">{r.designs_supported ? `${r.designs.length} design${r.designs.length === 1 ? '' : 's'}` : 'Designs coming soon'} · {formatDate(r.created_at)}</p>
               </Link>
             ))}

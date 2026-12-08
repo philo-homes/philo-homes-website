@@ -32,6 +32,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ roomId: str
       room_width: capture.room_width,
       // Only furniture can be replaced (the app's replaceable rows).
       room_furniture: (capture.room_furniture ?? []).filter((p) => p.group === 'furniture'),
+      // Every piece the room came with: movable and deletable when designing it yourself.
+      room_pieces: capture.room_furniture ?? [],
+      // Whole room: whether a Reference Style photo may be used (the backend decides).
+      custom_style_available: capture.custom_style_available === true,
+      is_sample: !!room.sample,
       // The app's fallback when the service does not answer.
       categories: categories.length ? categories : ['Nightstand', 'Chair', 'Side Table', 'Lamp'],
       // Swap the whole room: templates this room already has a design of (one per template), and whether a run is going.

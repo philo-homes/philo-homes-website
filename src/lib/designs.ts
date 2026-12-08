@@ -17,7 +17,7 @@ export type FurnitureItem = {
   rotation: number[]
   scale: number[]
 }
-export type SceneJson = { roomUrl: string | null; furnitureUrls: FurnitureItem[]; hiddenRoomNodes?: number[] }
+export type SceneJson = { roomUrl: string | null; furnitureUrls: FurnitureItem[]; hiddenRoomNodes?: number[]; movedRoomNodes?: unknown[] }
 
 /** One piece the room came with (the capture's room/furniture.json). */
 export type RoomFurniturePiece = {
@@ -38,6 +38,12 @@ export type CaptureSummary = {
   room_length: number | null
   room_width: number | null
   room_height: number | null
+  /** Whether a whole-room design may take the customer's own style photo (the backend decides; absent: no). */
+  custom_style_available?: boolean
+  is_empty?: boolean | null
+  /** The build or design finished (ready or failed) and the customer has not opened it since (task-done notifications). */
+  result_unseen?: boolean
+  result_finished_at?: string | null
 }
 export type RoomRecord = {
   room_id: string
@@ -53,6 +59,11 @@ export type RoomRecord = {
   build_state?: string
   /** GET /v1/rooms/{id} only: every capture, newest first. */
   captures?: CaptureSummary[]
+  /** The backend's template room copied for this customer (one per room type). */
+  sample?: boolean
+  sample_outdated?: boolean
+  result_unseen?: boolean
+  result_finished_at?: string | null
 }
 export type Design = {
   design_id: string
@@ -81,6 +92,8 @@ export type Design = {
   stage?: string | null
   /** The backend's weighted progress of the run, when it sends one. */
   progress?: RunProgressInfo | null
+  result_unseen?: boolean
+  result_finished_at?: string | null
 }
 
 /** A whole-room design's result.furniture_list: what the placement left out (the Swap outcome). */
@@ -187,6 +200,76 @@ export const listRooms = (token: string, userId: string) =>
 
 export const getRoom = (token: string, roomId: string) => call<RoomRecord>(token, 'GET', `/v1/rooms/${enc(roomId)}`)
 
+/**
+ * POST /v1/rooms {sample: true}: the customer's sample room of this type,
+ * copied from the backend's template room the first time (then the same
+ * room). 404 SAMPLE_ROOM_UNAVAILABLE: no template for this type.
+ */
+export const sampleRoom = (token: string, userId: string, roomType: string) =>
+  call<{ room_id: string; sample?: boolean | null; room?: RoomRecord | null }>(token, 'POST', '/v1/rooms', { user_id: userId, room_type: roomType, input_type: 'video', sample: true }, 60000)
+export const deleteRoom = (token: string, roomId: string) => call<unknown>(token, 'DELETE', `/v1/rooms/${enc(roomId)}`)
+
+/** Room types with a sample room (the app's SAMPLE_ROOM_TYPES): one each for every signed-in customer, to play with like a guest does. */
+export const SAMPLE_ROOM_TYPES = ['bedroom', 'living-room', 'dining-room', 'living-dining-room']
+
+/**
+ * The customer's rooms with a sample room of every type that has one; missing
+ * ones are copied (the app's withSampleRooms). Never throws: without sample
+ * rooms the customer still has their own.
+ */
+export async function listRoomsWithSamples(token: string, userId: string): Promise<RoomRecord[]> {
+  const rooms = await listRooms(token, userId)
+  // An older backend does not know `sample` (its records carry no flag) and would make an empty room.
+  if (rooms.length && !rooms.some((r) => r.sample !== undefined)) return rooms
+  const have = new Set(rooms.filter((r) => r.sample).map((r) => r.room_type))
+  const missing = SAMPLE_ROOM_TYPES.filter((t) => !have.has(t))
+  if (!missing.length) return rooms
+  const made = await Promise.all(
+    missing.map(async (t) => {
+      try {
+        const r = await sampleRoom(token, userId, t)
+        if (r.sample !== true) {
+          await deleteRoom(token, r.room_id).catch(() => undefined)
+          return null
+        }
+        return r.room ?? null
+      } catch {
+        return null
+      }
+    }),
+  )
+  if (!made.some(Boolean)) return rooms
+  return listRooms(token, userId).catch(() => rooms)
+}
+
+/** Guest session (the app's guestSession): POST /v1/guest/session; renewing with the old token keeps the same user_id. */
+export async function guestSession(oldToken: string | null) {
+  const res = await withTimeout(`${PIPELINE_API}/v1/guest/session`, 15000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(oldToken ? { Authorization: `Bearer ${oldToken}` } : {}) },
+    body: '{}',
+  })
+  const text = await res.text()
+  if (!res.ok) throw new PipelineError(`POST /v1/guest/session failed: ${res.status}`, res.status, text)
+  return JSON.parse(text) as { user_id: string; token: string; expires_at: string }
+}
+/** POST /v1/guest/rooms: the guest's sample rooms (copied the first time); reset drops the designs a previous sitting left. */
+export const guestRooms = (token: string, userId: string, reset: boolean) =>
+  call<{ rooms: RoomRecord[] }>(token, 'POST', '/v1/guest/rooms', { user_id: userId, reset }, 60000).then((r) => r.rooms ?? [])
+
+/** GET /v1/captures/{id}?style_image_upload=jpeg|png|webp: where the browser PUTs the Reference Style photo. */
+export const styleImageUpload = (token: string, taskId: string, format: 'jpeg' | 'png' | 'webp') =>
+  call<CaptureSummary & { style_image_upload?: { upload_url: string; image_key: string; content_type: string; expires_in_seconds: number; max_bytes: number } }>(
+    token, 'GET', `/v1/captures/${enc(taskId)}?style_image_upload=${format}`, undefined, 15000)
+
+// Task-done notifications (the app's src/notifications): "New" on results the customer has not opened; all best-effort.
+export const markSeen = (token: string, userId: string, kind: 'room' | 'design', id: string) =>
+  call<unknown>(token, 'POST', '/v1/notifications/seen', { user_id: userId, kind, id }, 10000)
+export type UnseenResult = { rooms: Array<{ room_id: string; task_id?: string; room_type?: string; name?: string; outcome: 'ready' | 'failed'; result_finished_at: string }>; designs: Array<{ design_id: string; room_id: string; outcome: 'ready' | 'failed'; result_finished_at: string }> }
+export const listUnseen = (token: string, userId: string) => call<UnseenResult>(token, 'GET', `/v1/notifications/unseen?user_id=${enc(userId)}`, undefined, 10000)
+export const presence = (token: string, userId: string, installId: string, state: 'active' | 'background') =>
+  call<unknown>(token, 'POST', '/v1/notifications/presence', { user_id: userId, install_id: installId, state }, 10000)
+
 /** Designs on one capture (a room's current one), newest first. */
 export const listDesigns = (token: string, taskId: string) =>
   call<{ designs: Design[] }>(token, 'GET', `/v1/captures/${enc(taskId)}/designs`, undefined, 60000).then((r) => r.designs ?? [])
@@ -218,7 +301,7 @@ export const getCapture = (token: string, taskId: string) =>
   call<CaptureSummary & { room_id?: string; room_furniture: RoomFurniturePiece[] | null }>(token, 'GET', `/v1/captures/${enc(taskId)}`, undefined, 15000)
 
 /** PUT /v1/designs/{id}/scene: the design's next version. 409 when base_version is stale. */
-export const putScene = (token: string, designId: string, baseVersion: number, scene: Pick<SceneJson, 'furnitureUrls' | 'hiddenRoomNodes'>) =>
+export const putScene = (token: string, designId: string, baseVersion: number, scene: Pick<SceneJson, 'furnitureUrls' | 'hiddenRoomNodes' | 'movedRoomNodes'>) =>
   call<Design>(token, 'PUT', `/v1/designs/${enc(designId)}/scene`, { base_version: baseVersion, scene })
 
 export const listCatalog = (token: string, params: { q?: string; room_type?: string; limit?: number }) => {
@@ -234,8 +317,18 @@ export const deleteDesign = (token: string, designId: string) => call<unknown>(t
 /** A design's preview: the customer's own thumbnail, else its first render. */
 export const designPreview = (d: Design) => d.thumbnail_url || d.render_urls?.[0] || null
 
+/** Whole room themes (the app's themes.ts): every room type offers the same four; the id is what the backend takes as design_style. */
+export const THEMES = [
+  { id: 'piano', name: 'Modern Piano', image: '/images/themes/piano.jpg' },
+  { id: 'violin', name: 'Classical Violin', image: '/images/themes/violin.jpg' },
+  { id: 'space', name: 'Moon Landing', image: '/images/themes/space.jpg' },
+  { id: 'cowboy', name: 'Modern Cowboy', image: '/images/themes/cowboy.jpg' },
+] as const
+export type ThemeId = (typeof THEMES)[number]['id']
+export const themeName = (id: string | null | undefined) => THEMES.find((t) => t.id === id)?.name ?? id ?? null
+
 /** A whole-room design's style: a theme name, or the customer's own photo. */
 export function designStyle(d: Design): string | null {
   if (d.request?.style?.type === 'custom') return 'Your style'
-  return typeof d.request?.design_style === 'string' ? d.request.design_style : null
+  return typeof d.request?.design_style === 'string' ? themeName(d.request.design_style) : null
 }

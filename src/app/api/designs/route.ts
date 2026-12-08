@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server'
-import { customerFromToken, designPreview, designStyle, listDesigns, listRooms } from '@/lib/designs'
+import { customerFromToken, designPreview, designStyle, listDesigns, listRoomsWithSamples } from '@/lib/designs'
 import { designMode, designsSupported } from '@/lib/designModes'
 
 export const dynamic = 'force-dynamic'
@@ -16,7 +16,8 @@ export async function GET(req: NextRequest) {
   const startedAt = Date.now()
   let rooms
   try {
-    rooms = await listRooms(token, customer.id)
+    // With a sample room of every type that has one (the app gives every signed-in customer those to play with).
+    rooms = await listRoomsWithSamples(token, customer.id)
   } catch (e: any) {
     return NextResponse.json({ message: e?.message ?? 'Could not load your rooms.' }, { status: 502 })
   }
@@ -32,6 +33,8 @@ export async function GET(req: NextRequest) {
         created_at: room.created_at,
         cover_url: room.cover_url,
         ready,
+        sample: !!room.sample,
+        unseen: room.result_unseen === true,
         build_state: room.build_state ?? (ready ? 'READY' : null),
         designs_supported: designsSupported(room.room_type),
         designs: designs
@@ -46,6 +49,7 @@ export async function GET(req: NextRequest) {
             created_at: d.created_at,
             status: d.status,
             name: d.name,
+            unseen: d.result_unseen === true,
             preview: designPreview(d) ?? room.cover_url,
           }))
           .filter((d) => d.mode)

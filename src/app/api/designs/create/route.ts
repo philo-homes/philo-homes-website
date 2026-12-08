@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createDesign, listDesigns, putScene } from '@/lib/designs'
 import { designError, signIn, tokenOf } from '@/lib/designErrors'
 import { SWAP_PREFIX, swapTemplate, templateIdOf } from '@/lib/swapTemplates'
+import { THEMES } from '@/lib/designs'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,6 +14,8 @@ const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() && v
 //  { task_id, kind: 'add', categories: [..] }         Add a piece: suggestions of up to 3 kinds
 //  { task_id, kind: 'manual', name, scene }           Save Design after replacing: a manual design and its scene
 //  { task_id, kind: 'swap', template_id }             Swap the whole room: the backend places a template's pieces (about 5 min)
+//  { task_id, kind: 'whole', style, image_key?, prompt?, bed_size?, keep_existing }
+//                                                     Whole room: the AI furnishes the room in a theme, or after a Reference Style photo (20–30 min)
 export async function POST(req: NextRequest) {
   const token = tokenOf(req)
   if (!token) return signIn()
@@ -37,14 +40,15 @@ export async function POST(req: NextRequest) {
       if (!scene || !Array.isArray(scene.furnitureUrls) || !Array.isArray(scene.hiddenRoomNodes)) {
         return NextResponse.json({ message: 'Nothing to save.' }, { status: 400 })
       }
-      const base = (str(b.name, 200) ?? 'Replace').slice(0, 80)
-      // A name already taken gets " (2)", " (3)"... as in the app.
+      const base = str(b.name, 200)?.slice(0, 80)
+      // A name already taken gets " (2)", " (3)"... as in the app. Design
+      // myself sends no name (the app's saveArrangement): "My own design".
       let d: any = null
       for (let n = 1; n <= 6 && !d; n++) {
         try {
-          d = await createDesign(token, taskId, { design_type: 'manual', name: n === 1 ? base : `${base} (${n})` })
+          d = await createDesign(token, taskId, { design_type: 'manual', ...(base ? { name: n === 1 ? base : `${base} (${n})` } : {}) })
         } catch (e: any) {
-          if (e?.status !== 409 || n === 6) throw e
+          if (!base || e?.status !== 409 || n === 6) throw e
         }
       }
       const saved = await putScene(token, d.design_id, d.version ?? 0, scene)
@@ -65,6 +69,23 @@ export async function POST(req: NextRequest) {
         )
       }
       const d = await createDesign(token, taskId, { design_type: 'whole_room', template: { id: tpl.id, skus: tpl.skus }, name: `${SWAP_PREFIX}${tpl.name}` })
+      return NextResponse.json(slim(d))
+    }
+    if (b.kind === 'whole') {
+      const style = str(b.style, 30)
+      const imageKey = str(b.image_key, 200)
+      const theme = THEMES.find((t) => t.id === style)
+      if (!theme && !(style === 'custom' && imageKey)) return NextResponse.json({ message: 'Pick a style.' }, { status: 400 })
+      const prompt = str(b.prompt, 500)
+      const bed = str(b.bed_size, 10)
+      const body: Record<string, unknown> = {
+        design_type: 'whole_room',
+        ...(theme ? { design_style: theme.id } : { style: { type: 'custom', image_key: imageKey } }),
+        ...(prompt ? { custom_prompt: prompt } : {}),
+        ...(bed && ['king', 'queen', 'full'].includes(bed) ? { bed_size: bed } : {}),
+        keep_existing_furniture: b.keep_existing === true,
+      }
+      const d = await createDesign(token, taskId, body)
       return NextResponse.json(slim(d))
     }
     return NextResponse.json({ message: 'Unknown kind of design.' }, { status: 400 })

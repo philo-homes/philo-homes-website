@@ -43,6 +43,7 @@ export const modeLabel = (k: string | null | undefined) => DESIGN_MODES.find((m)
 /** A manual design saved from Replace a piece / Swap whole room carries this name prefix. */
 const REPLACE_PREFIX = 'Replace: '
 const SWAP_PREFIX = 'Swap: '
+const ADD_PREFIX = 'Add: '
 
 type DesignLike = {
   design_type: string
@@ -58,6 +59,7 @@ export function designMode(d: DesignLike): DesignModeKey | null {
   if (d.design_type === 'manual') {
     if (d.name?.startsWith(SWAP_PREFIX)) return 'swap'
     if (d.name?.startsWith(REPLACE_PREFIX)) return 'replace'
+    if (d.name?.startsWith(ADD_PREFIX)) return 'add'
     return 'manual'
   }
   if (d.design_type === 'single_item') {
