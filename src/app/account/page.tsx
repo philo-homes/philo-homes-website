@@ -13,6 +13,7 @@ import {
 } from '@/lib/medusa'
 import { formatDate, formatPrice } from '@/lib/format'
 import { orderStatusColor, orderStatusLabel } from '@/lib/orders'
+import GuestOrdersClaimCard from '@/components/GuestOrdersClaimCard'
 import { buildPackages, packagesSummary } from '@/lib/packages'
 import { toast } from '@/components/Toast'
 
@@ -156,6 +157,7 @@ export default function AccountPage() {
 
       {tab === 'orders' && (
         <section>
+          <GuestOrdersClaimCard onClaimed={() => listOrders().then(setOrders).catch(() => {})} />
           {orders.length === 0 ? <p className="text-sm text-[#4B4B4B]">No orders yet.</p> : (
             <ul className="divide-y divide-[#e8e4dc]">
               {orders.map((o) => {

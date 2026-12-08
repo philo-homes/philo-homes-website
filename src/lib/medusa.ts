@@ -21,11 +21,14 @@ const API_BASE = '/api/medusa'
 export class ApiError extends Error {
   status: number
   code?: string
-  constructor(status: number, message: string, code?: string) {
+  /** The error body as the backend sent it (e.g. retry_after_seconds, attempts_left). */
+  body?: any
+  constructor(status: number, message: string, code?: string, body?: any) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.body = body
   }
 }
 
@@ -50,14 +53,15 @@ export function setToken(token: string | null) {
 async function parseError(res: Response): Promise<ApiError> {
   let message = `Request failed (${res.status})`
   let code: string | undefined
+  let body: any
   try {
-    const body = await res.json()
+    body = await res.json()
     if (typeof body?.message === 'string') message = body.message
     if (typeof body?.code === 'string') code = body.code
   } catch {
     // non-JSON
   }
-  return new ApiError(res.status, message, code)
+  return new ApiError(res.status, message, code, body)
 }
 
 export async function storeFetch<T = any>(
@@ -637,6 +641,14 @@ export type CompleteResult = { type: 'order'; order: any } | { type: 'cart'; err
 export async function completeCart(cartId: string): Promise<CompleteResult> {
   return storeFetch<CompleteResult>(`/store/carts/${cartId}/complete`, { method: 'POST' })
 }
+
+// ---- Guest orders claim (the app's GuestOrdersClaimCard) -----------------------
+// Orders this email placed as a guest before the account existed: the backend
+// emails a 6-digit code (15 min, 5 tries), then moves them to the account.
+export const countGuestOrders = () => storeFetch<{ count: number }>('/store/customers/me/guest-orders').then((r) => r.count ?? 0)
+export const sendGuestOrdersCode = () =>
+  storeFetch<{ count: number; sent: boolean; expires_in_seconds?: number }>('/store/customers/me/guest-orders/send-code', { method: 'POST', body: {} })
+export const claimGuestOrders = (code: string) => storeFetch<{ moved: number }>('/store/customers/me/guest-orders/claim', { method: 'POST', body: { code } })
 
 // ---- Wishlist (customer metadata, same shape as the app) ----------------------
 
