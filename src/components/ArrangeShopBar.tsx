@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Plus } from 'lucide-react'
 import { toast } from '@/components/Toast'
 import { useAuth } from '@/context/AuthContext'
-import { addPick, addStaged, ARRANGE_FULL, ARRANGE_FULL_TEXT, inRoom, inRoomOf, pickProductOf, removeNewestOf, setStagedCopies, stagedCopies, stagedTotal, useArrangeSession } from '@/lib/arrange'
+import { addPick, addStaged, ARRANGE_FULL, ARRANGE_FULL_TEXT, endArrangeSession, inRoom, inRoomOf, pickProductOf, removeNewestOf, setStagedCopies, stagedCopies, stagedTotal, useArrangeSession } from '@/lib/arrange'
 import type { Product } from '@/lib/medusa'
 
 // The app's ArrangeShopBar: while arranging a room, a bar at the bottom of the
@@ -53,7 +53,10 @@ export default function ArrangeShopBar({ product }: { product?: Product }) {
   return (
     <div className="fixed bottom-4 left-0 right-0 z-40 pointer-events-none">
       <div className="max-w-7xl mx-auto px-6 flex flex-wrap justify-end gap-3 pointer-events-auto">
-        <span className="hidden md:inline-flex items-center text-xs text-white bg-[#10182B]/90 px-3 h-11 rounded-full">Arranging {s.roomName}</span>
+        <span className="hidden md:inline-flex items-center gap-2 text-xs text-white bg-[#10182B]/90 pl-3 pr-2 h-11 rounded-full">
+          Arranging {s.roomName}
+          <button onClick={() => { if (inRoom(s).length === 0 || window.confirm('Stop arranging? The pieces you picked but did not save are dropped.')) endArrangeSession() }} className="text-white/70 hover:text-white underline" title="Stop arranging and shop normally">Stop</button>
+        </span>
         {product ? (
           n > 0 ? (
             <div className="h-11 inline-flex items-center bg-[#F5F4F0] border border-[#e1e1e1] text-sm">

@@ -10,7 +10,18 @@ export async function GET(req: NextRequest) {
   if (!token) return NextResponse.json({ message: 'Sign in first.' }, { status: 401 })
   const sp = req.nextUrl.searchParams
   try {
-    const r = await listCatalog(token, { q: sp.get('q') ?? undefined, room_type: sp.get('room_type') ?? undefined, limit: 200 })
+    const q = sp.get('q') ?? undefined
+    const roomType = sp.get('room_type') ?? undefined
+    let r = await listCatalog(token, { q, room_type: roomType, limit: 200 })
+    // The dev catalog's pieces carry no room type yet, so the filter finds
+    // nothing: offer the whole catalog rather than an empty picker.
+    if (roomType && (r.items ?? []).length === 0) {
+      const all = await listCatalog(token, { q, limit: 200 })
+      // Keep the pieces whose space_type matches the room (LIVING_ROOM ~ living-room) when any do.
+      const want = roomType.toUpperCase().replace(/-/g, '_')
+      const mine = (all.items ?? []).filter((it) => (it as { space_type?: string }).space_type?.toUpperCase() === want)
+      r = mine.length ? { ...all, items: mine, total: mine.length } : all
+    }
     return NextResponse.json(r)
   } catch {
     return NextResponse.json({ message: 'Could not load the catalog.' }, { status: 502 })
