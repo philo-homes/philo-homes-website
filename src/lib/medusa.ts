@@ -469,6 +469,7 @@ export type Cart = {
     product_id?: string
     product_handle?: string
     product_title?: string
+    metadata?: Record<string, any> | null
   }[]
   subtotal?: number
   item_subtotal?: number
@@ -580,6 +581,54 @@ export async function updateLineItem(cartId: string, lineId: string, quantity: n
 export async function removeLineItem(cartId: string, lineId: string): Promise<Cart> {
   await storeFetch(`/store/carts/${cartId}/line-items/${lineId}`, { method: 'DELETE' })
   return (await getCart(cartId)) as Cart
+}
+
+// Lines the store no longer sells (the app's findUnavailableVariantIds, PR 27):
+// per product, GET /store/products/{id}?fields=id,variants.id — a 404 marks all
+// of that product's lines; a 200 marks lines whose variant is gone. Other
+// errors are ignored (the shop may just be slow).
+export async function findUnavailableLineIds(items: Cart['items']): Promise<Set<string>> {
+  const gone = new Set<string>()
+  const byProduct = new Map<string, Cart['items']>()
+  for (const li of items) if (li.product_id) byProduct.set(li.product_id, [...(byProduct.get(li.product_id) ?? []), li])
+  await Promise.all(
+    Array.from(byProduct.entries()).map(async ([productId, lines]) => {
+      try {
+        const data = await storeFetch<{ product: { variants?: { id: string }[] } }>(`/store/products/${productId}?fields=id,variants.id`, { auth: false })
+        const ids = new Set((data.product?.variants ?? []).map((v) => v.id))
+        for (const li of lines) if (!ids.has(li.variant_id)) gone.add(li.id)
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) for (const li of lines) gone.add(li.id)
+      }
+    }),
+  )
+  return gone
+}
+
+// ---- Saved for later ------------------------------------------------------------
+// Lines left unticked at checkout are kept here (the app checks out only the
+// ticked lines; the web cart lives on the server, so the others step aside).
+// Stored on the customer (metadata) when signed in, else in this browser.
+export type SavedLine = { variant_id: string; quantity: number; title: string; thumbnail: string | null; unit_price: number; product_handle?: string; metadata?: Record<string, unknown> | null; savedAt: string }
+const SAVED_KEY = 'ph_saved_for_later'
+export function readSavedForLater(customer: Customer | null): SavedLine[] {
+  const raw = customer?.metadata?.saved_for_later ?? (typeof window !== 'undefined' ? window.localStorage.getItem(SAVED_KEY) : null)
+  if (!raw) return []
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+export async function writeSavedForLater(customer: Customer | null, lines: SavedLine[]) {
+  const json = JSON.stringify(lines)
+  try {
+    window.localStorage.setItem(SAVED_KEY, json)
+  } catch {
+    // storage blocked
+  }
+  if (customer) await setMetadata({ saved_for_later: json }).catch(() => {})
 }
 
 // ---- Checkout ------------------------------------------------------------------

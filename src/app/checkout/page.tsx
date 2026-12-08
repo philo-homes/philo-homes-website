@@ -54,7 +54,7 @@ function PayStep({ cartId, onDone }: { cartId: string; onDone: (orderId: string,
 
 export default function CheckoutPage() {
   const { customer, loading } = useAuth()
-  const { cart, refresh, setCart } = useCart()
+  const { cart, refresh, setCart, checkAvailability } = useCart()
   const router = useRouter()
   const [step, setStep] = useState<'shipping' | 'payment' | 'done'>('shipping')
   const [addr, setAddr] = useState<Address>({ first_name: '', last_name: '', address_1: '', city: '', province: '', postal_code: '', country_code: 'us', phone: '' })
@@ -103,6 +103,13 @@ export default function CheckoutPage() {
     }
     setBusy(true)
     try {
+      // The app's check before the card step: nothing is charged for a piece the store no longer sells.
+      const gone = await checkAvailability()
+      if (gone.size > 0) {
+        const names = cart.items.filter((li) => gone.has(li.id)).map((li) => li.product_title ?? li.title)
+        setError(`${names.length === 1 ? 'An item is no longer available' : 'Some items are no longer available'}: ${names.join(', ')}. Your card has not been charged. Please remove ${names.length === 1 ? 'it' : 'them'} from your bag to continue.`)
+        return
+      }
       let c = await updateCartCheckoutInfo(cart.id, { email, shipping_address: addr })
       if (optionId) c = await addShippingMethod(cart.id, optionId)
       if (promo.trim()) {
