@@ -9,7 +9,7 @@ const SCENE_DATA = {
     {
       id: 'room',
       name: 'room.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/compressed_empty_room.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/compressed_empty_room.glb',
       position: [0, 2.292253777287911, 5.366944085483566],
       rotation: [1.5660407854416705, 0, 0],
       scale: [1, 1, 1],
@@ -17,7 +17,7 @@ const SCENE_DATA = {
     {
       id: 'wall_painting',
       name: 'wall_painting.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/wall_painting.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/wall_painting.glb',
       position: [-3, 1.5, 3.1605251393775937],
       rotation: [0, 0, 0],
       scale: [2, 2, 2],
@@ -25,7 +25,7 @@ const SCENE_DATA = {
     {
       id: 'N01003005001L01E7ZJKCWEY79G-1',
       name: 'N01003005001L01E7ZJKCWEY79G.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/N01003005001L01E7ZJKCWEY79G.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/N01003005001L01E7ZJKCWEY79G.glb',
       position: [-4.7, -0.008558475263591214, 3.53],
       rotation: [-1.377796119996084e-15, 1.5638120939812679, 1.6223132316345164e-15],
       scale: [1, 1, 1],
@@ -33,7 +33,7 @@ const SCENE_DATA = {
     {
       id: 'N01003005001L01E7ZJKCWEY79G-2',
       name: 'N01003005001L01E7ZJKCWEY79G.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/N01003005001L01E7ZJKCWEY79G.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/N01003005001L01E7ZJKCWEY79G.glb',
       position: [-4.7, 0.002462148485136151, 5.75],
       rotation: [-3.141592653589793, 1.5626915472770018, -3.141592653589793],
       scale: [1, 1, 1],
@@ -41,7 +41,7 @@ const SCENE_DATA = {
     {
       id: 'L01003005004Y01WT95QAT3QJHL-1',
       name: 'L01003005004Y01WT95QAT3QJHL.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/L01003005004Y01WT95QAT3QJHL.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/L01003005004Y01WT95QAT3QJHL.glb',
       position: [-4.7, 0.4378544180148447, 5.75],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
@@ -49,7 +49,7 @@ const SCENE_DATA = {
     {
       id: 'L01003005004Y01WT95QAT3QJHL-2',
       name: 'L01003005004Y01WT95QAT3QJHL.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/L01003005004Y01WT95QAT3QJHL.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/L01003005004Y01WT95QAT3QJHL.glb',
       position: [-4.7, 0.42969472773293016, 3.53],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
@@ -57,7 +57,7 @@ const SCENE_DATA = {
     {
       id: 'C01001005001Y02VCKKUUE8KVLN',
       name: 'C01001005001Y02VCKKUUE8KVLN.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/C01001005001Y02VCKKUUE8KVLN.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/C01001005001Y02VCKKUUE8KVLN.glb',
       position: [-1.3, 0.018351625519383963, 5.063790922505906],
       rotation: [3.141592653589793, -0.8764865954799111, 3.141592653589793],
       scale: [1, 1, 1],
@@ -65,7 +65,7 @@ const SCENE_DATA = {
     {
       id: 'C02001001001X01O9Z60O3BZFET',
       name: 'C02001001001X01O9Z60O3BZFET.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/C02001001001X01O9Z60O3BZFET.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/C02001001001X01O9Z60O3BZFET.glb',
       position: [-1.1, -0.010363796684173643, 3.43],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
@@ -73,7 +73,7 @@ const SCENE_DATA = {
     {
       id: 'C01001007001N01JLCNN2L0DS2W',
       name: 'C01001007001N01JLCNN2L0DS2W.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/C01001007001N01JLCNN2L0DS2W.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/C01001007001N01JLCNN2L0DS2W.glb',
       position: [-1.8, -0.011937575343393347, 4.401384133317575],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
@@ -81,7 +81,7 @@ const SCENE_DATA = {
     {
       id: 'B02003005001L01HD07LSIFNH6P',
       name: 'B02003005001L01HD07LSIFNH6P.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/B02003005001L01HD07LSIFNH6P.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/B02003005001L01HD07LSIFNH6P.glb',
       position: [-4.0483578256098465, -0.08864966712903843, 4.62158465639522],
       rotation: [0, 1.5706054553592734, 0],
       scale: [1.65, 1.65, 1.65],
@@ -89,7 +89,7 @@ const SCENE_DATA = {
     {
       id: 'B01001005001M01O9Z60ORCWCPT',
       name: 'B01001005001M01O9Z60ORCWCPT.glb',
-      url: 'https://storage.googleapis.com/furniture-glb-test-public/demo-glbs/B01001005001M01O9Z60ORCWCPT.glb',
+      url: 'https://d1lbdu7759qb8u.cloudfront.net/website/demo-glbs/B01001005001M01O9Z60ORCWCPT.glb',
       position: [-2.6, -0.03583070634195651, 4.6],
       rotation: [2.397038242552633, 1.55, -2.4148926362314573],
       scale: [1, 1, 1],
