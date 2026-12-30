@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Shell from '@/components/Shell'
 import { Button, Field } from '@/components/Section'
 import { useAuth } from '@/context/AuthContext'
-import { requestPasswordReset } from '@/lib/medusa'
+import VerifyEmail from '@/components/VerifyEmail'
+import { emailToVerify, requestPasswordReset } from '@/lib/medusa'
 
 function LoginInner() {
   const { signIn, signUp } = useAuth()
@@ -22,6 +23,7 @@ function LoginInner() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [resetSent, setResetSent] = useState(false)
+  const [verify, setVerify] = useState<string | null>(null)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -30,13 +32,17 @@ function LoginInner() {
     try {
       if (mode === 'in') await signIn(email, password)
       else await signUp({ email, password, first_name: first, last_name: last })
-      router.push(next)
+      const unverified = await emailToVerify()
+      if (unverified) setVerify(unverified)
+      else router.push(next)
     } catch (err: any) {
       setError(err?.message || 'Something went wrong.')
     } finally {
       setBusy(false)
     }
   }
+
+  if (verify) return <VerifyEmail email={verify} onDone={() => router.push(next)} />
 
   return (
     <div className="max-w-md mx-auto">

@@ -235,6 +235,39 @@ export async function register(input: { email: string; password: string; first_n
   return login(input.email, input.password)
 }
 
+// ---- Verifying a new account's email ----------------------------------------
+// The backend says whether the account needs it; older accounts never do.
+
+const EMAIL_VERIFICATION = '/store/customers/me/email-verification'
+
+/** The address to verify, or null when nothing is needed (or it could not be asked: the
+ *  rooms API checks again before anything that needs it). */
+export async function emailToVerify(): Promise<string | null> {
+  try {
+    const s = await storeFetch<{ required: boolean; email: string }>(EMAIL_VERIFICATION)
+    return s.required ? s.email : null
+  } catch {
+    return null
+  }
+}
+
+/** Resolves with the line to show the customer. */
+export async function sendEmailCode(): Promise<string> {
+  try {
+    await storeFetch(`${EMAIL_VERIFICATION}/send-code`, { method: 'POST', body: {} })
+    return 'We emailed you a 6-digit code. It expires in 15 minutes.'
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 429) {
+      return 'We already sent you a code. Check your inbox, or ask for a new one later.'
+    }
+    throw e
+  }
+}
+
+export async function confirmEmailCode(code: string): Promise<void> {
+  await storeFetch(`${EMAIL_VERIFICATION}/confirm`, { method: 'POST', body: { code } })
+}
+
 export async function getMe(token?: string | null): Promise<Customer> {
   const data = await storeFetch<{ customer: Customer }>('/store/customers/me', token ? { token } : {})
   return data.customer
