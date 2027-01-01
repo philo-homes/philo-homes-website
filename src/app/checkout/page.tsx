@@ -11,7 +11,7 @@ import { Button, Field } from '@/components/Section'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import { STRIPE_PUBLISHABLE_KEY } from '@/lib/config'
-import { addShippingMethod, Address, applyPromoCode, completeCart, getPhoneStatus, initStripeSession, listAddresses, listShippingOptions, SavedAddress, updateCartCheckoutInfo } from '@/lib/medusa'
+import { addShippingMethod, Address, applyPromoCode, completeCart, getPhoneStatus, initStripeSession, listAddresses, listShippingOptions, SavedAddress, updateCartCheckoutInfo, takePendingCoupon } from '@/lib/medusa'
 import { formatPrice } from '@/lib/format'
 
 const stripePromise = STRIPE_PUBLISHABLE_KEY ? loadStripe(STRIPE_PUBLISHABLE_KEY) : null
@@ -69,6 +69,12 @@ export default function CheckoutPage() {
   const [phoneOk, setPhoneOk] = useState<boolean | null>(null)
   const [saved, setSavedAddresses] = useState<SavedAddress[]>([])
   const [usingSaved, setUsingSaved] = useState<string | null>(null)
+
+  // A coupon chosen in Account > Rewards ("Use at checkout"): its code, ready to apply.
+  useEffect(() => {
+    const code = takePendingCoupon()
+    if (code) setPromo(code)
+  }, [])
 
   useEffect(() => {
     if (customer) {

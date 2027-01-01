@@ -3,13 +3,13 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Star } from 'lucide-react'
 import Shell from '@/components/Shell'
 import { Button, Field } from '@/components/Section'
 import { useAuth } from '@/context/AuthContext'
 import {
-  changePassword, createAddress, deleteAccount, deleteAddress, getNewUserEligibility, getPhoneStatus, listAddresses, listOrders,
-  PhoneStatus, requestPhoneCode, SavedAddress, submitReview, updateAddress, updateMe, verifyPhoneCode,
+  changePassword, createAddress, deleteAccount, deleteAddress, getNewUserEligibility, getPhoneStatus, listAddresses, listOrders, PhoneStatus, requestPhoneCode, SavedAddress, submitReview, updateAddress, updateMe, verifyPhoneCode, checkInRewards, getRewards, setPendingCoupon, type Rewards, type RewardCoupon,
 } from '@/lib/medusa'
 import { formatDate, formatPrice } from '@/lib/format'
 import { orderStatusColor, orderStatusLabel } from '@/lib/orders'
@@ -21,7 +21,10 @@ const EMPTY_ADDR: Omit<SavedAddress, 'id'> = { first_name: '', last_name: '', ad
 
 export default function AccountPage() {
   const { customer, loading, signOut, refresh } = useAuth()
-  const [tab, setTab] = useState<'profile' | 'orders' | 'addresses' | 'security'>('profile')
+  const router = useRouter()
+  const [tab, setTab] = useState<'profile' | 'orders' | 'addresses' | 'rewards' | 'security'>('profile')
+  const [rewards, setRewards] = useState<Rewards | null | undefined>(undefined)
+  const [checkingIn, setCheckingIn] = useState(false)
   const [first, setFirst] = useState('')
   const [last, setLast] = useState('')
   const [saved, setSaved] = useState(false)
@@ -46,6 +49,7 @@ export default function AccountPage() {
     listAddresses().then(setAddresses).catch(() => setAddresses([]))
     getPhoneStatus().then(setPhoneStatus).catch(() => setPhoneStatus(null))
     getNewUserEligibility().then((e) => setPromo(e ? (e.eligible ? 'eligible' : e.reason) : null))
+    getRewards().then(setRewards)
   }, [customer])
 
   if (loading) return <Shell><p className="text-sm">Loading…</p></Shell>
@@ -101,7 +105,7 @@ export default function AccountPage() {
     try { await deleteAccount(); signOut() } catch (err: any) { toast.error(err?.message || 'Could not delete account.') }
   }
 
-  const TABS = [['profile', 'Profile'], ['orders', 'Orders'], ['addresses', 'Addresses'], ['security', 'Security']] as const
+  const TABS = [['profile', 'Profile'], ['orders', 'Orders'], ['addresses', 'Addresses'], ['rewards', 'Rewards'], ['security', 'Security']] as const
 
   return (
     <Shell>
@@ -247,6 +251,83 @@ export default function AccountPage() {
             </>
           )}
         </section>
+      )}
+
+      {tab === 'rewards' && (
+        <div className="grid md:grid-cols-2 gap-10">
+          <section>
+            <h2 className="text-lg mb-2" style={{ fontFamily: "'Henry Trial', serif" }}>Daily check-in</h2>
+            {rewards === undefined && <p className="text-sm text-[#4B4B4B]">Loading…</p>}
+            {rewards === null && <p className="text-sm text-[#4B4B4B]">Rewards are not available yet.</p>}
+            {rewards && (
+              <>
+                <p className="text-sm text-[#4B4B4B] mb-3">
+                  {rewards.check_in.streak > 0 ? `${rewards.check_in.streak}-day streak. ` : ''}
+                  Coins every day, a {rewards.check_in.day7_coupon ?? 'coupon'} coupon on day 7. Coins pay for photo-real renders in the app.
+                </p>
+                <div className="flex gap-2 mb-4">
+                  {rewards.check_in.coins_by_day.map((coins, i) => {
+                    const filled = rewards.check_in.claimed_today ? rewards.check_in.streak % 7 || 7 : rewards.check_in.streak % 7
+                    const done = i < filled
+                    return (
+                      <div key={i} className={`w-10 h-12 text-xs flex flex-col items-center justify-center border ${done ? 'bg-[#EFDEB9] border-[#EFDEB9]' : 'border-[#EEEEEE]'}`}>
+                        <span>{i === 6 ? 'Gift' : `+${coins}`}</span>
+                        <span className="text-[#8E8E8E]">D{i + 1}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={rewards.check_in.claimed_today || checkingIn}
+                  onClick={async () => {
+                    setCheckingIn(true)
+                    try {
+                      const got = await checkInRewards()
+                      setRewards({ check_in: got.check_in, coupons: got.coupons, catalog: got.catalog })
+                      toast.success(got.coupon ? `Day 7! Your ${got.coupon.title} coupon is ready` : `+${got.coins} coins. See you tomorrow`)
+                    } catch (err: any) {
+                      toast.error(err?.message ?? 'Could not check in')
+                      getRewards().then(setRewards)
+                    } finally {
+                      setCheckingIn(false)
+                    }
+                  }}>
+                  {rewards.check_in.claimed_today ? 'Checked in today' : rewards.check_in.next_coupon ? 'Check in · $5 coupon' : `Check in · +${rewards.check_in.next_coins} coins`}
+                </Button>
+                <h3 className="text-base mt-8 mb-2" style={{ fontFamily: "'Henry Trial', serif" }}>How to earn coupons</h3>
+                <ul className="text-sm text-[#4B4B4B] space-y-1">
+                  {rewards.catalog.map((d) => (
+                    <li key={d.id}><span className="text-[#101A2E]">{d.title}</span> · {d.earned_by}{d.min_spend ? ` (orders over $${d.min_spend})` : ''}</li>
+                  ))}
+                </ul>
+                <p className="text-xs text-[#8E8E8E] mt-3">Coupons are rewards; they are never bought with coins. One coupon per order, taken off at checkout.</p>
+              </>
+            )}
+          </section>
+          <section>
+            <h2 className="text-lg mb-2" style={{ fontFamily: "'Henry Trial', serif" }}>My coupons</h2>
+            {rewards && rewards.coupons.length === 0 && <p className="text-sm text-[#4B4B4B]">No coupons yet. Check in seven days in a row, or place your first order.</p>}
+            <ul className="divide-y divide-[#EEEEEE]">
+              {(rewards?.coupons ?? []).map((c: RewardCoupon) => (
+                <li key={c.id} className="py-3 flex items-center justify-between gap-4 text-sm">
+                  <div>
+                    <p><span className="text-base">{c.face}</span> <span className="text-[#8E8E8E]">{c.face_note}</span> · {c.title}</p>
+                    <p className="text-xs text-[#8E8E8E]">
+                      {c.terms}
+                      {c.status === 'granted' ? ` · until ${formatDate(c.expires_at)}` : c.status === 'used' ? ' · used' : ' · expired'}
+                    </p>
+                  </div>
+                  {c.status === 'granted' ? (
+                    <Button variant="outline" onClick={() => { setPendingCoupon(c.code); toast.success(`${c.title} will be applied at checkout`); router.push('/cart') }}>
+                      Use at checkout
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
       )}
 
       {tab === 'security' && (

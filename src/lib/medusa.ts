@@ -392,6 +392,76 @@ export async function getNewUserEligibility(): Promise<NewUserEligibility | null
   }
 }
 
+// ---- Rewards: the daily check-in and coupons (backend rewards module) -----------
+// Coupons are rewards, never bought with coins; each is a single-use promo code made for the
+// customer, applied at checkout like any code (the app and this site share the backend).
+export type RewardCoupon = {
+  id: string
+  def_id: string
+  title: string
+  face: string
+  face_note: string
+  terms: string
+  min_spend: number
+  code: string
+  status: 'granted' | 'used' | 'expired' | 'revoked'
+  reason: string | null
+  granted_at: string | null
+  expires_at: string
+  used_at: string | null
+}
+export type RewardCheckIn = {
+  last_day: string | null
+  streak: number
+  claimed_today: boolean
+  next_coins: number
+  next_coupon: string | null
+  coins_by_day: number[]
+  day7_coupon: string | null
+}
+export type RewardDef = { id: string; title: string; face: string; face_note: string; terms: string; earned_by: string; min_spend: number; valid_days: number }
+export type Rewards = { check_in: RewardCheckIn; coupons: RewardCoupon[]; catalog: RewardDef[] }
+
+const browserTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+  } catch {
+    return undefined
+  }
+}
+/** The signed-in customer's rewards; null when the backend has none yet (404) or on error. */
+export async function getRewards(): Promise<Rewards | null> {
+  try {
+    const tz = browserTimeZone()
+    return await storeFetch<Rewards>(`/store/rewards${tz ? `?tz=${encodeURIComponent(tz)}` : ''}`)
+  } catch {
+    return null
+  }
+}
+/** Today's check-in: what it gave and the new state. Throws ApiError (409 ALREADY_CHECKED_IN). */
+export async function checkInRewards(): Promise<Rewards & { coins: number; coupon: RewardCoupon | null }> {
+  return storeFetch(`/store/rewards/check-in`, { method: 'POST', body: { tz: browserTimeZone() ?? null } })
+}
+/** A coupon the customer chose to use: its code waits for the checkout page (this tab only). */
+const PENDING_COUPON_KEY = 'ph_coupon_code'
+export function setPendingCoupon(code: string | null) {
+  try {
+    if (code) sessionStorage.setItem(PENDING_COUPON_KEY, code)
+    else sessionStorage.removeItem(PENDING_COUPON_KEY)
+  } catch {
+    // private mode: the customer types the code
+  }
+}
+export function takePendingCoupon(): string | null {
+  try {
+    const code = sessionStorage.getItem(PENDING_COUPON_KEY)
+    sessionStorage.removeItem(PENDING_COUPON_KEY)
+    return code
+  } catch {
+    return null
+  }
+}
+
 // ---- Blog comments (backend blog-comment module; moderated) ---------------------
 
 export type BlogComment = {
