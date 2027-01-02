@@ -7,7 +7,7 @@ import Shell from '@/components/Shell'
 import { Button } from '@/components/Section'
 import { toast } from '@/components/Toast'
 import { useCart } from '@/context/CartContext'
-import { catalog, Product, productImage, productPrice } from '@/lib/medusa'
+import { catalog, Product, productForSku, productImage, productPrice } from '@/lib/medusa'
 import { ROOM_TEMPLATES } from '@/lib/templates'
 import { formatPrice } from '@/lib/format'
 
@@ -22,7 +22,7 @@ export default function TemplatePage() {
   useEffect(() => {
     catalog().then((products) => {
       const map: Record<string, Product> = {}
-      for (const p of products) for (const v of p.variants ?? []) if (v.sku) map[v.sku] = p
+      for (const p of products) for (const v of p.variants ?? []) if (v.sku) map[v.sku] = productForSku(p, v.sku) ?? p
       setBySku(map)
     }).catch(() => setBySku({}))
   }, [])
