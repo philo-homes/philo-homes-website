@@ -219,7 +219,10 @@ export default function DesignDetailPage() {
     } catch {
       toast.error('No answer from the website. Reload the page to see whether the render started.')
 
-  const scene = useMemo(() => (data?.scene?.roomUrl ? viewerScene(data.scene) : null), [data])
+  // By part, not by `data`: a rename or a finished render changes `data` but not the scene.
+  const sceneJson = data?.scene
+  const roomFurniture = data?.room_furniture
+  const scene = useMemo(() => (sceneJson?.roomUrl ? viewerScene(sceneJson) : null), [sceneJson])
   const sceneKey = `${designId}:v${data?.version ?? 0}:${load}`
 
   // A fresh scene: nothing selected, deleted, added or changed in it yet.
@@ -238,9 +241,9 @@ export default function DesignDetailPage() {
   // was still settling. Not once something changed: setArrangeTargets starts
   // arranging afresh (it forgets what was deleted, so Restore would not work).
   useEffect(() => {
-    if (!ready || !data) return
-    const hidden = data.scene?.hiddenRoomNodes ?? []
-    const list = data.room_furniture.filter((p) => !hidden.includes(p.node)).map((p) => ({ node: p.node }))
+    if (!ready || !roomFurniture) return
+    const hidden = sceneJson?.hiddenRoomNodes ?? []
+    const list = roomFurniture.filter((p) => !hidden.includes(p.node)).map((p) => ({ node: p.node }))
     const send = () => {
       viewer.current?.setEditMode(true)
       viewer.current?.setArrangeTargets(list)
@@ -248,7 +251,7 @@ export default function DesignDetailPage() {
     send()
     const timers = [1500, 4000].map((ms) => setTimeout(() => !dirtyRef.current && send(), ms))
     return () => timers.forEach(clearTimeout)
-  }, [ready, data])
+  }, [ready, sceneJson, roomFurniture])
 
   useEffect(() => {
     if (ready) viewer.current?.setRoomCut(cut)
@@ -377,6 +380,11 @@ export default function DesignDetailPage() {
     window.location.href = '/designs'
   }
 
+  // A design piece is the viewer's to remove only once it has been selected.
+  const removePiece = (viewerId: string) => {
+    viewer.current?.selectItem(viewerId)
+    viewer.current?.removeItem(viewerId)
+  }
   // Renamed in the rooms API, so the app shows the same name.
   const saveName = async () => {
     const next = name.trim()
@@ -556,7 +564,7 @@ export default function DesignDetailPage() {
                     <div className="flex gap-3 mt-1 text-xs">
                       {p && <Link href={`/shop/${p.handle}`} className="underline">View</Link>}
                       {p && <Tip text="Add to cart: put this piece in your cart."><button disabled={busy} onClick={() => { const v = cartLine(f.sku); if (v) add(v, 1, meta) }} className="underline">Add to cart</button></Tip>}
-                      <Tip text="Remove: take this piece out of the design."><button onClick={() => viewer.current?.removeItem(f.viewerId)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Remove</button></Tip>
+                      <Tip text="Remove: take this piece out of the design."><button onClick={() => removePiece(f.viewerId)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Remove</button></Tip>
                     </div>
                   </div>
                 </li>
