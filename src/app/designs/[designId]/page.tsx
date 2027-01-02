@@ -15,6 +15,7 @@ import { useCart } from '@/context/CartContext'
 import type { CatalogItem, CoinTerms, FurnitureItem, RoomFurniturePiece, SceneJson } from '@/lib/designs'
 import { Product, productImage, productPrice, resolveSku, storeFetch } from '@/lib/medusa'
 import { formatPrice } from '@/lib/format'
+import { needsBalance, parseCoinTerms, priceLabel, renderPrompt } from '@/lib/renderPrice'
 import { modeLabel, roomTypeLabel } from '@/lib/designModes'
 import type { AppViewerHandle, ViewerEvent, ViewerSceneData, ViewerSceneExport } from '@/components/AppViewer'
 
@@ -193,19 +194,12 @@ export default function DesignDetailPage() {
       toast.error('Save your changes first: the photos show the saved design.')
       return
     }
-    const coins = data.coins
-    if (coins?.sign_in_required) {
-      toast.error('Sign in to render photos.')
-      return
-    }
-    if (coins?.enabled) {
-      const b = await storeFetch<{ available?: number }>('/store/coins?limit=1').catch(() => null)
-      if (typeof b?.available === 'number' && b.available < coins.render_cost) {
-        toast.error(`Rendering costs ${coins.render_cost} coins; you have ${b.available}.`)
-        return
-      }
-      if (!window.confirm(`Render photos of this design for ${coins.render_cost} coins?${typeof b?.available === 'number' ? ` You have ${b.available}.` : ''} If it fails, the coins are given back.`)) return
-    } else if (!window.confirm('Render photos of this design? This takes a few minutes.')) {
+    // No terms (the price could not be loaded) still asks for the usual price, as the app does.
+    const coins = parseCoinTerms(data.coins)
+    const b = needsBalance(coins) ? await storeFetch<{ available?: number }>('/store/coins?limit=1').catch(() => null) : null
+    const ask = renderPrompt(coins, typeof b?.available === 'number' ? b.available : null)
+    if (ask.kind === 'refuse') {
+      toast.error(ask.message)
       return
     }
     setRendering(true)
@@ -222,6 +216,8 @@ export default function DesignDetailPage() {
       setRendering(false)
     }
   }
+    } catch {
+      toast.error('No answer from the website. Reload the page to see whether the render started.')
 
   const scene = useMemo(() => (data?.scene?.roomUrl ? viewerScene(data.scene) : null), [data])
   const sceneKey = `${designId}:v${data?.version ?? 0}:${load}`
@@ -522,9 +518,7 @@ export default function DesignDetailPage() {
                   ? 'Making your photos — this takes a few minutes. You can leave this page.'
                   : data.render_status === 'FAILED'
                     ? `The last render failed${data.render_error ? ` (${data.render_error})` : ''}. Any coins were given back.`
-                    : data.coins?.enabled
-                      ? `${data.coins.render_cost} coins`
-                      : ''}
+                    : priceLabel(parseCoinTerms(data.coins))}
                 {!renderRunning && data.render_version != null && data.render_version < data.version && images.length > 0 && ' The photos show an earlier version.'}
               </span>
             </div>

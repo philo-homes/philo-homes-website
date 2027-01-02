@@ -100,7 +100,13 @@ export type SingleItemResult = {
   categories?: Array<{ category: string; auto_filled?: boolean; reason?: string | null; candidates: Candidate[] }>
 }
 /** GET /v1/captures/{id}/designs `coins`: what a render the customer asks for costs. */
-export type CoinTerms = { enabled: boolean; render_cost: number; sign_in_required: boolean }
+export type CoinTerms = {
+  enabled: boolean
+  render_cost: number
+  /** What a render really takes: 0 in the free trial. Older backends do not send it. */
+  charge?: number
+  sign_in_required: boolean
+}
 
 /** GET /v1/catalog/furniture: shop items with a 3D model, for placing by hand. */
 export type CatalogItem = {
