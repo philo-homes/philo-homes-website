@@ -10,7 +10,12 @@ export const dynamic = 'force-dynamic'
 // first, and the mode that made each (the app's five modes).
 export async function GET(req: NextRequest) {
   const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? null
-  const customer = await customerFromToken(token)
+  let customer
+  try {
+    customer = await customerFromToken(token)
+  } catch {
+    return NextResponse.json({ message: 'Could not reach your account. Try again in a minute.' }, { status: 502 })
+  }
   if (!token || !customer) return NextResponse.json({ message: 'Sign in to see your designs.' }, { status: 401 })
 
   const startedAt = Date.now()
@@ -24,7 +29,9 @@ export async function GET(req: NextRequest) {
   const out = await Promise.all(
     rooms.map(async (room) => {
       const ready = !!room.current_capture
-      const designs = ready && designsSupported(room.room_type) ? await listDesigns(token, room.current_capture!.task_id).catch(() => []) : []
+      // null: could not be loaded, which the page must not show as "no designs".
+      const listed = ready && designsSupported(room.room_type) ? await listDesigns(token, room.current_capture!.task_id).catch(() => null) : []
+      const designs = listed ?? []
       return {
         room_id: room.room_id,
         name: room.name,
@@ -34,6 +41,7 @@ export async function GET(req: NextRequest) {
         ready,
         build_state: room.build_state ?? (ready ? 'READY' : null),
         designs_supported: designsSupported(room.room_type),
+        designs_failed: listed === null,
         designs: designs
           // Like the app: a single-item run whose candidates were never picked and
           // saved (no scene) — incl. Add a piece suggestions — is not a design of theirs.

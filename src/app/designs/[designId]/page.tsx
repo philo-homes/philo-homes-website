@@ -25,6 +25,7 @@ const AppViewer = dynamic(() => import('@/components/AppViewer'), { ssr: false, 
 // GET /api/designs/:designId — a rooms-API design (the app's Rooms) with its scene.
 type Payload = {
   design_id: string
+  room_id: string
   status: string
   version: number
   render_running: boolean
@@ -42,6 +43,8 @@ type Payload = {
   coins: CoinTerms | null
   scene: SceneJson | null
   room_furniture: RoomFurniturePiece[]
+  /** The room's own pieces could not be loaded (so room_furniture is empty). */
+  room_furniture_failed: boolean
   room: { room_id: string; name: string | null; room_type: string; room_length: number | null; room_width: number | null } | null
 }
 
@@ -202,6 +205,7 @@ export default function DesignDetailPage() {
       toast.error(ask.message)
       return
     }
+    if (!window.confirm(ask.message)) return
     setRendering(true)
     try {
       const r = await fetch(`/api/designs/${designId}/render`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
@@ -212,12 +216,12 @@ export default function DesignDetailPage() {
       }
       setData((prev) => (prev ? { ...prev, render_status: 'RUNNING', render_error: null } : prev))
       toast.success('Rendering your photos — this takes a few minutes.')
+    } catch {
+      toast.error('No answer from the website. Reload the page to see whether the render started.')
     } finally {
       setRendering(false)
     }
   }
-    } catch {
-      toast.error('No answer from the website. Reload the page to see whether the render started.')
 
   // By part, not by `data`: a rename or a finished render changes `data` but not the scene.
   const sceneJson = data?.scene
@@ -326,9 +330,16 @@ export default function DesignDetailPage() {
     if (!picker || catalogItems || !token) return
     const q = data?.room?.room_type ? `?room_type=${encodeURIComponent(data.room.room_type)}` : ''
     fetch(`/api/catalog${q}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((r) => setCatalogItems(r.items ?? []))
-      .catch(() => setCatalogItems([]))
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(body?.message)
+        setCatalogItems(body.items ?? [])
+      })
+      .catch((e) => {
+        // Not kept as an empty catalog: opening the picker again tries again.
+        toast.error(e?.message || 'Could not load the catalog.')
+        setPicker(false)
+      })
   }, [picker, catalogItems, token, data?.room?.room_type])
 
   const placeFromCatalog = (c: CatalogItem) => {
@@ -363,9 +374,16 @@ export default function DesignDetailPage() {
       }
       toast.success('Saved — the app shows this version too.')
       setLoad((n) => n + 1)
+    } catch {
+      toast.error('Could not save: no answer from the website. Your changes are still here; try again.')
     } finally {
       setSaving(false)
     }
+  }
+  // A design piece is the viewer's to remove only once it has been selected.
+  const removePiece = (viewerId: string) => {
+    viewer.current?.selectItem(viewerId)
+    viewer.current?.removeItem(viewerId)
   }
   const discard = () => setLoad((n) => n + 1)
 
@@ -380,11 +398,6 @@ export default function DesignDetailPage() {
     window.location.href = '/designs'
   }
 
-  // A design piece is the viewer's to remove only once it has been selected.
-  const removePiece = (viewerId: string) => {
-    viewer.current?.selectItem(viewerId)
-    viewer.current?.removeItem(viewerId)
-  }
   // Renamed in the rooms API, so the app shows the same name.
   const saveName = async () => {
     const next = name.trim()
@@ -408,7 +421,7 @@ export default function DesignDetailPage() {
   }
 
   const cartLine = (sku: string) => products[sku]?.variants?.[0]?.id
-  const meta = { source: 'design', room_id: data?.room?.room_id, design_id: designId }
+  const meta = { source: 'design', room_id: data?.room_id, design_id: designId }
   const addAllToCart = async () => {
     const variants = pieces.map((p) => cartLine(p.sku)).filter(Boolean) as string[]
     if (variants.length === 0) {
@@ -512,7 +525,8 @@ export default function DesignDetailPage() {
               </>
             )}
           </div>
-          <p className="text-[11px] text-[#8E8E8E] mt-2">Click a piece to select it, click it again to unselect. Drag a selected piece to move it. Saved changes show up in the app too.</p>
+          <p className="text-[11px] text-[#8E8E8E] mt-2">Click a piece to select it, click it again to unselect. Drag a selected piece to move it. Saved changes show up in the app too, except where you moved the room&apos;s own furniture: that is not saved yet.</p>
+          {data.room_furniture_failed && <p className="text-xs text-red-600 mt-1">The room&apos;s own furniture could not be loaded, so it can&apos;t be selected. Reload the page to try again.</p>}
           <TipHint className="mt-1 text-[11px]!" />
           {data.can_render && (
             <div className="mt-6 flex flex-wrap items-center gap-3">

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server'
-import { createDesign, putScene } from '@/lib/designs'
+import { createDesign, deleteDesign, putScene } from '@/lib/designs'
 import { designError, signIn, tokenOf } from '@/lib/designErrors'
 
 export const dynamic = 'force-dynamic'
@@ -45,8 +45,13 @@ export async function POST(req: NextRequest) {
           if (e?.status !== 409 || n === 6) throw e
         }
       }
-      const saved = await putScene(token, d.design_id, d.version ?? 0, scene)
-      return NextResponse.json(slim(saved))
+      try {
+        return NextResponse.json(slim(await putScene(token, d.design_id, d.version ?? 0, scene)))
+      } catch (e) {
+        // Do not leave the empty design behind: saving again makes another.
+        await deleteDesign(token, d.design_id).catch(() => {})
+        throw e
+      }
     }
     return NextResponse.json({ message: 'Unknown kind of design.' }, { status: 400 })
   } catch (e) {

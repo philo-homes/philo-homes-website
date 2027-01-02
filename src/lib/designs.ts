@@ -155,7 +155,8 @@ export async function customerFromToken(token: string | null): Promise<{ id: str
   const res = await withTimeout(`${MEDUSA_URL}/store/customers/me`, 15000, {
     headers: { 'x-publishable-api-key': MEDUSA_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
   })
-  if (!res.ok) return null
+  if (res.status === 401) return null
+  if (!res.ok) throw new Error(`Medusa customer lookup failed: ${res.status}`)
   const data = await res.json()
   return data.customer ?? null
 }
