@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from 'next/server'
-import { createDesign, listDesigns, putScene } from '@/lib/designs'
+import { createDesign, deleteDesign, listDesigns, putScene } from '@/lib/designs'
 import { designError, signIn, tokenOf } from '@/lib/designErrors'
 import { SWAP_PREFIX, swapTemplate, templateIdOf } from '@/lib/swapTemplates'
 import { THEMES } from '@/lib/designs'
@@ -51,8 +51,13 @@ export async function POST(req: NextRequest) {
           if (!base || e?.status !== 409 || n === 6) throw e
         }
       }
-      const saved = await putScene(token, d.design_id, d.version ?? 0, scene)
-      return NextResponse.json(slim(saved))
+      try {
+        return NextResponse.json(slim(await putScene(token, d.design_id, d.version ?? 0, scene)))
+      } catch (e) {
+        // Do not leave the empty design behind: saving again makes another.
+        await deleteDesign(token, d.design_id).catch(() => {})
+        throw e
+      }
     }
     if (b.kind === 'swap') {
       const tpl = swapTemplate(str(b.template_id, 50))

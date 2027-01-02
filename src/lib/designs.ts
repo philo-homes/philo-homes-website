@@ -125,7 +125,13 @@ export type SingleItemResult = {
   categories?: Array<{ category: string; auto_filled?: boolean; reason?: string | null; candidates: Candidate[] }>
 }
 /** GET /v1/captures/{id}/designs `coins`: what a render the customer asks for costs. */
-export type CoinTerms = { enabled: boolean; render_cost: number; sign_in_required: boolean }
+export type CoinTerms = {
+  enabled: boolean
+  render_cost: number
+  /** What a render really takes: 0 in the free trial. Older backends do not send it. */
+  charge?: number
+  sign_in_required: boolean
+}
 
 /** GET /v1/catalog/furniture: shop items with a 3D model, for placing by hand. */
 export type CatalogItem = {
@@ -174,7 +180,8 @@ export async function customerFromToken(token: string | null): Promise<{ id: str
   const res = await withTimeout(`${MEDUSA_URL}/store/customers/me`, 15000, {
     headers: { 'x-publishable-api-key': MEDUSA_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
   })
-  if (!res.ok) return null
+  if (res.status === 401) return null
+  if (!res.ok) throw new Error(`Medusa customer lookup failed: ${res.status}`)
   const data = await res.json()
   return data.customer ?? null
 }

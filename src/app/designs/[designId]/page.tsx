@@ -16,6 +16,7 @@ import type { CatalogItem, CoinTerms, FurnitureItem, RoomFurniturePiece, SceneJs
 import { lookupFurniture, ShopItem, storeFetch } from '@/lib/medusa'
 import DesignShopSheet from '@/components/DesignShopSheet'
 import { formatPrice } from '@/lib/format'
+import { needsBalance, parseCoinTerms, priceLabel, renderPrompt } from '@/lib/renderPrice'
 import { modeLabel, roomTypeLabel } from '@/lib/designModes'
 import { runCaption, runProgress, type RunProgressInfo } from '@/lib/runProgress'
 import { swapTemplate, type SwapMissing } from '@/lib/swapTemplates'
@@ -30,6 +31,7 @@ const AppViewer = dynamic(() => import('@/components/AppViewer'), { ssr: false, 
 // GET /api/designs/:designId — a rooms-API design (the app's Rooms) with its scene.
 type Payload = {
   design_id: string
+  room_id: string
   status: string
   version: number
   render_running: boolean
@@ -47,6 +49,8 @@ type Payload = {
   coins: CoinTerms | null
   scene: SceneJson | null
   room_furniture: RoomFurniturePiece[]
+  /** The room's own pieces could not be loaded (so room_furniture is empty). */
+  room_furniture_failed: boolean
   room: { room_id: string; name: string | null; room_type: string; room_length: number | null; room_width: number | null } | null
   // A run in progress (the app's progress bar), and a Swap's template and outcome.
   created_at: string
@@ -241,21 +245,15 @@ export default function DesignDetailPage() {
       toast.error('Save your changes first: the photos show the saved design.')
       return
     }
-    const coins = data.coins
-    if (coins?.sign_in_required) {
-      toast.error('Sign in to render photos.')
+    // No terms (the price could not be loaded) still asks for the usual price, as the app does.
+    const coins = parseCoinTerms(data.coins)
+    const b = needsBalance(coins) ? await storeFetch<{ available?: number }>('/store/coins?limit=1').catch(() => null) : null
+    const ask = renderPrompt(coins, typeof b?.available === 'number' ? b.available : null)
+    if (ask.kind === 'refuse') {
+      toast.error(ask.message)
       return
     }
-    if (coins?.enabled) {
-      const b = await storeFetch<{ available?: number }>('/store/coins?limit=1').catch(() => null)
-      if (typeof b?.available === 'number' && b.available < coins.render_cost) {
-        toast.error(`Rendering costs ${coins.render_cost} coins; you have ${b.available}.`)
-        return
-      }
-      if (!window.confirm(`Render photos of this design for ${coins.render_cost} coins?${typeof b?.available === 'number' ? ` You have ${b.available}.` : ''} If it fails, the coins are given back.`)) return
-    } else if (!window.confirm('Render photos of this design? This takes a few minutes.')) {
-      return
-    }
+    if (!window.confirm(ask.message)) return
     setRendering(true)
     try {
       const r = await fetch(`/api/designs/${designId}/render`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
@@ -266,12 +264,17 @@ export default function DesignDetailPage() {
       }
       setData((prev) => (prev ? { ...prev, render_status: 'RUNNING', render_error: null } : prev))
       toast.success('Rendering your photos — this takes a few minutes.')
+    } catch {
+      toast.error('No answer from the website. Reload the page to see whether the render started.')
     } finally {
       setRendering(false)
     }
   }
 
-  const scene = useMemo(() => (data?.scene?.roomUrl ? viewerScene(data.scene) : null), [data])
+  // By part, not by `data`: a rename or a finished render changes `data` but not the scene.
+  const sceneJson = data?.scene
+  const roomFurniture = data?.room_furniture
+  const scene = useMemo(() => (sceneJson?.roomUrl ? viewerScene(sceneJson) : null), [sceneJson])
   const sceneKey = `${designId}:v${data?.version ?? 0}:${load}`
 
   // A fresh scene: nothing selected, deleted, added or changed in it yet.
@@ -307,9 +310,9 @@ export default function DesignDetailPage() {
   // was still settling. Not once something changed: setArrangeTargets starts
   // arranging afresh (it forgets what was deleted, so Restore would not work).
   useEffect(() => {
-    if (!ready || !data) return
-    const hidden = data.scene?.hiddenRoomNodes ?? []
-    const list = data.room_furniture.filter((p) => !hidden.includes(p.node)).map((p) => ({ node: p.node }))
+    if (!ready || !roomFurniture) return
+    const hidden = sceneJson?.hiddenRoomNodes ?? []
+    const list = roomFurniture.filter((p) => !hidden.includes(p.node)).map((p) => ({ node: p.node }))
     const send = () => {
       viewer.current?.setEditMode(true)
       viewer.current?.setArrangeTargets(list)
@@ -317,7 +320,7 @@ export default function DesignDetailPage() {
     send()
     const timers = [1500, 4000].map((ms) => setTimeout(() => !dirtyRef.current && send(), ms))
     return () => timers.forEach(clearTimeout)
-  }, [ready, data])
+  }, [ready, sceneJson, roomFurniture])
 
   useEffect(() => {
     if (ready) viewer.current?.setRoomCut(cut)
@@ -399,9 +402,16 @@ export default function DesignDetailPage() {
     if (!picker || catalogItems || !token) return
     const q = data?.room?.room_type ? `?room_type=${encodeURIComponent(data.room.room_type)}` : ''
     fetch(`/api/catalog${q}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((r) => setCatalogItems(r.items ?? []))
-      .catch(() => setCatalogItems([]))
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(body?.message)
+        setCatalogItems(body.items ?? [])
+      })
+      .catch((e) => {
+        // Not kept as an empty catalog: opening the picker again tries again.
+        toast.error(e?.message || 'Could not load the catalog.')
+        setPicker(false)
+      })
   }, [picker, catalogItems, token, data?.room?.room_type])
 
   const placeFromCatalog = (c: CatalogItem) => {
@@ -444,9 +454,16 @@ export default function DesignDetailPage() {
       toast.success('Saved — the app shows this version too.')
       if (arrangingHere) endArrangeSession() // one sitting of arranging ends with the save, as in the app
       setLoad((n) => n + 1)
+    } catch {
+      toast.error('Could not save: no answer from the website. Your changes are still here; try again.')
     } finally {
       setSaving(false)
     }
+  }
+  // A design piece is the viewer's to remove only once it has been selected.
+  const removePiece = (viewerId: string) => {
+    viewer.current?.selectItem(viewerId)
+    viewer.current?.removeItem(viewerId)
   }
   const discard = () => setLoad((n) => n + 1)
 
@@ -630,7 +647,8 @@ export default function DesignDetailPage() {
               </>
             )}
           </div>
-          <p className="text-[11px] text-[#8E8E8E] mt-2">Click a piece to select it, click it again to unselect. Drag a selected piece to move it. Saved changes show up in the app too.</p>
+          <p className="text-[11px] text-[#8E8E8E] mt-2">Click a piece to select it, click it again to unselect. Drag a selected piece to move it. Saved changes show up in the app too, except where you moved the room&apos;s own furniture: that is not saved yet.</p>
+          {data.room_furniture_failed && <p className="text-xs text-red-600 mt-1">The room&apos;s own furniture could not be loaded, so it can&apos;t be selected. Reload the page to try again.</p>}
           <TipHint className="mt-1 text-[11px]!" />
           {data.can_render && (
             <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -644,9 +662,7 @@ export default function DesignDetailPage() {
                   ? 'Making your photos — this takes a few minutes. You can leave this page.'
                   : data.render_status === 'FAILED'
                     ? `The last render failed${data.render_error ? ` (${data.render_error})` : ''}. Any coins were given back.`
-                    : data.coins?.enabled
-                      ? `${data.coins.render_cost} coins`
-                      : ''}
+                    : priceLabel(parseCoinTerms(data.coins))}
                 {!renderRunning && data.render_version != null && data.render_version < data.version && images.length > 0 && ' The photos show an earlier version.'}
               </span>
             </div>
@@ -686,7 +702,7 @@ export default function DesignDetailPage() {
                     <div className="flex gap-3 mt-1 text-xs">
                       {p && <Link href={`/shop/${p.handle}`} className="underline">View</Link>}
                       {p?.purchasable && <Tip text="Add to cart: put this piece in your cart."><button disabled={busy} onClick={() => { const v = cartLine(f.sku); if (v) add(v, 1, meta) }} className="underline">Add to cart</button></Tip>}
-                      <Tip text="Remove: take this piece out of the design."><button onClick={() => viewer.current?.removeItem(f.viewerId)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Remove</button></Tip>
+                      <Tip text="Remove: take this piece out of the design."><button onClick={() => removePiece(f.viewerId)} className="text-[#8E8E8E] hover:text-red-600 flex items-center gap-1"><Trash2 size={12} /> Remove</button></Tip>
                     </div>
                   </div>
                 </li>

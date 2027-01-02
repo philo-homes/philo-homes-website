@@ -37,6 +37,8 @@ type Room = {
   sample?: boolean
   unseen?: boolean
   designs: Design[]
+  /** The designs could not be loaded (so `designs` is empty). */
+  designs_failed: boolean
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -186,11 +188,13 @@ function DesignsBrowser() {
         {guestNote}
         <Crumbs items={[{ label: 'My Designs', href: '/designs' }, { label: typeLabel, href: href({ type: room.room_type }) }, { label: roomName(room) }]} />
         <h2 className="text-2xl mb-1" style={{ fontFamily: "'Henry Trial', serif" }}>{roomName(room)}</h2>
-        <p className="text-sm text-[#4B4B4B] mb-6">{typeLabel} · {room.designs.length} design{room.designs.length === 1 ? '' : 's'}</p>
+        <p className="text-sm text-[#4B4B4B] mb-6">{typeLabel}{!room.designs_failed && <> · {room.designs.length} design{room.designs.length === 1 ? '' : 's'}</>}</p>
         {!room.ready ? (
           <p className="text-sm text-[#4B4B4B] bg-[#FCF9F2] p-6">This room&apos;s 3D model isn&apos;t ready yet ({BUILD_LABEL[room.build_state ?? ''] ?? 'in progress'}). Designs show up once it is built.</p>
         ) : !room.designs_supported ? (
           <p className="text-sm text-[#4B4B4B] bg-[#FCF9F2] p-6">Designs for {typeLabel.toLowerCase()} rooms are coming soon. You can view this room in the app.</p>
+        ) : room.designs_failed ? (
+          <p className="text-sm text-red-600 bg-[#FCF9F2] p-6">The designs of this room could not be loaded. Reload the page to try again.</p>
         ) : (
           <>
             <div className="flex flex-wrap gap-2 mb-2">
@@ -261,7 +265,7 @@ function DesignsBrowser() {
                   {isNew('room', r.room_id, r.unseen) && <NewPill className="absolute top-2 right-2" />}
                 </Cover>
                 <p className="text-sm mt-2">{roomName(r)}{r.sample && <span className="ml-2 text-[10px] uppercase tracking-wider text-[#8E8E8E]">Sample</span>}</p>
-                <p className="text-xs text-[#8E8E8E]">{r.designs_supported ? `${r.designs.length} design${r.designs.length === 1 ? '' : 's'}` : 'Designs coming soon'} · {formatDate(r.created_at)}</p>
+                <p className="text-xs text-[#8E8E8E]">{r.designs_failed ? 'Designs could not be loaded' : r.designs_supported ? `${r.designs.length} design${r.designs.length === 1 ? '' : 's'}` : 'Designs coming soon'} · {formatDate(r.created_at)}</p>
               </Link>
             ))}
           </div>

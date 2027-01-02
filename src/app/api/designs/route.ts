@@ -14,7 +14,14 @@ export async function GET(req: NextRequest) {
   // The guest version: the guest's token (from the rooms API) and id, and
   // their sample rooms (the app's guestRooms); `reset` once per sitting.
   const guestUser = req.headers.get('x-guest-user')
-  const customer = guestUser ? null : await customerFromToken(token)
+  let customer = null
+  if (!guestUser) {
+    try {
+      customer = await customerFromToken(token)
+    } catch {
+      return NextResponse.json({ message: 'Could not reach your account. Try again in a minute.' }, { status: 502 })
+    }
+  }
   if (!guestUser && !customer) return NextResponse.json({ message: 'Sign in to see your designs.' }, { status: 401 })
   const userId = customer?.id ?? guestUser!
 
@@ -32,7 +39,9 @@ export async function GET(req: NextRequest) {
   const out = await Promise.all(
     rooms.map(async (room) => {
       const ready = !!room.current_capture
-      const designs = ready && designsSupported(room.room_type) ? await listDesigns(token, room.current_capture!.task_id).catch(() => []) : []
+      // null: could not be loaded, which the page must not show as "no designs".
+      const listed = ready && designsSupported(room.room_type) ? await listDesigns(token, room.current_capture!.task_id).catch(() => null) : []
+      const designs = listed ?? []
       return {
         room_id: room.room_id,
         task_id: room.current_capture?.task_id ?? null,
@@ -45,6 +54,7 @@ export async function GET(req: NextRequest) {
         unseen: room.result_unseen === true,
         build_state: room.build_state ?? (ready ? 'READY' : null),
         designs_supported: designsSupported(room.room_type),
+        designs_failed: listed === null,
         designs: designs
           // Like the app: a single-item run whose candidates were never picked and
           // saved (no scene) — incl. Add a piece suggestions — is not a design of theirs.

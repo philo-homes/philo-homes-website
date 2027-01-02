@@ -140,7 +140,10 @@ function NewDesign() {
   const [cut, setCut] = useState({ ceiling: true, walls: false })
   const [saving, setSaving] = useState(false)
   const alive = useRef(true)
-  useEffect(() => () => void (alive.current = false), [])
+  useEffect(() => {
+    alive.current = true // set again: React's dev double mount runs the cleanup once
+    return () => void (alive.current = false)
+  }, [])
 
   // Replace a piece.
   const [rows, setRows] = useState<Record<number, Row>>({})
@@ -397,6 +400,7 @@ function NewDesign() {
     if (!token || !start) return
     setFinding(true)
     cancelPlacing()
+    setAddDesign(null) // the earlier suggestions belong to the earlier design
     try {
       const d = await makeSuggestions(token, { task_id: start.task_id, kind: 'add', categories: kinds }, () => alive.current)
       setAddDesign(d)

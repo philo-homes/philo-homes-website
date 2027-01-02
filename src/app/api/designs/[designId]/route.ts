@@ -57,11 +57,13 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ designId: s
     const cap = room?.captures?.find((c) => c.task_id === design.task_id) ?? (room?.current_capture?.task_id === design.task_id ? room.current_capture : null)
     return NextResponse.json({
       design_id: design.design_id,
+      room_id: design.room_id,
       status: design.status,
       version: design.version ?? 0,
       render_running: design.render_status === 'RUNNING',
       // The room's own pieces (GLB nodes): selectable, movable and deletable in the viewer.
       room_furniture: capture?.room_furniture ?? [],
+      room_furniture_failed: !capture,
       name: design.name,
       design_type: design.design_type,
       mode: designMode(design),

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { listCatalog } from '@/lib/designs'
+import { designError } from '@/lib/designErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest) {
       r = mine.length ? { ...all, items: mine, total: mine.length } : all
     }
     return NextResponse.json(r)
-  } catch {
-    return NextResponse.json({ message: 'Could not load the catalog.' }, { status: 502 })
+  } catch (e) {
+    return designError(e, 'Could not load the catalog.')
   }
 }

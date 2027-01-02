@@ -8,6 +8,7 @@
 // window.__appViewerInit, events out through postMessage, calls straight on
 // the iframe's window (the app injects "window.fn(arg)" the same way).
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef } from 'react'
+import { forwardMouseClicks } from '@/lib/viewerMouse'
 
 /** The app's pipeline-frame scene (roomHome.pipelineSceneFromFurnitureData). */
 export type ViewerSceneData = {
@@ -183,6 +184,7 @@ const AppViewer = forwardRef<AppViewerHandle, Props>(function AppViewer({ sceneD
       ref={frame}
       src={`/app-viewer/viewer.html?id=${id}`}
       title="3D room"
+      onLoad={() => frame.current?.contentWindow && forwardMouseClicks(frame.current.contentWindow)}
       className={className ?? 'w-full aspect-[16/10] border-0 block bg-[#f5f5f5]'}
     />
   )

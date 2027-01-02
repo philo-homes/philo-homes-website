@@ -172,9 +172,21 @@ export async function catalog(): Promise<Product[]> {
   catalogCache = { at: Date.now(), products }
   return products
 }
+/**
+ * The product as sold under this SKU: its variant first, so the price shown
+ * (productPrice) and the variant added to the cart (variants[0]) are that
+ * SKU's, as in the app. null: the product has no such variant.
+ */
+export function productForSku(p: Product, sku: string): Product | null {
+  const v = p.variants?.find((x) => x.sku === sku)
+  return v ? { ...p, variants: [v, ...p.variants.filter((x) => x !== v)] } : null
+}
 export async function resolveSku(sku: string): Promise<Product | null> {
-  const products = await catalog()
-  return products.find((p) => p.variants?.some((v) => v.sku === sku)) ?? null
+  for (const p of await catalog()) {
+    const sold = productForSku(p, sku)
+    if (sold) return sold
+  }
+  return null
 }
 
 // ---- Shop lookup by catalog sku (the app's fetchFurnitureBySkus) ---------------
