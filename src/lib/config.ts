@@ -1,7 +1,8 @@
 // Defaults are AWS **dev** — the same Medusa and pipeline API as the app's
 // "development" build (eas.json), so a customer who signs in here sees the same
 // account, cart, wishlist and rooms/designs as in a dev build of the app.
-// Production must set the NEXT_PUBLIC_* / PIPELINE_API_URL vars (see .env.example).
+// Production must set the NEXT_PUBLIC_* / PIPELINE_API_URL vars (see .env.example);
+// next.config.ts stops a production build that does not.
 export const MEDUSA_URL =
   process.env.NEXT_PUBLIC_MEDUSA_URL ||
   'https://u3yy7kw8gj.us-east-1.awsapprunner.com'
